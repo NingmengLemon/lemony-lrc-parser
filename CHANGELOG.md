@@ -12,6 +12,11 @@
 
 ## [Unreleased]
 
+### Tooling
+
+- sdist 排除 `docs/discussions/`; 本地构建不再把被 gitignore 的讨论记录打包,
+  `tools/check_sdist.py` 增加对应检查.
+
 ## [0.5.1] — 2026-11-03
 
 非破坏性功能版本: 新增时间范围查询、毫秒级容差合并与 Python 3.16 支持;

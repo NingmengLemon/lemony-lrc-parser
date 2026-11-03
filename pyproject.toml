@@ -65,6 +65,10 @@ include = [
     "/uv.lock",
 ]
 
+# docs/discussions 是本机讨论记录, .gitignore 已经忽略它; "/docs" 的显式
+# include 会绕过忽略规则, 所以这里再排除一次.
+exclude = ["/docs/discussions"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

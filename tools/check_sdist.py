@@ -29,6 +29,7 @@ FORBIDDEN_PARTS: tuple[str, ...] = (
     "/.pytest_cache/",
     "/.mypy_cache/",
     "/.ruff_cache/",
+    "/docs/discussions/",  # 本机讨论记录, 不应进入发布包
 )
 
 #: sdist 里必须存在的内容 (防止 include 列表把真正要发布的东西漏掉).
