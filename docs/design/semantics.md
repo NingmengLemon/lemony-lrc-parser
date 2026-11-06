@@ -139,7 +139,9 @@ LRC 没有官方规范，下面每一条都是在"保真 / 易用 / 与其它实
   模糊匹配对。模糊匹配必须可审计。
 - metadata 以主歌词为准，`other` 独有的 key 追加。`merge` / `merge_with_report`
   不修改输入；`merge_inplace` / `combine_inplace` 原地修改主歌词。
-- `combine` / `combine_inplace` 固定精确匹配；`+` / `+=` 已移除。
+- `combine` / `combine_inplace` 固定精确匹配；`+` / `+=` 已移除，调用直接抛
+  `TypeError`，不返回 `NotImplemented`，避免右操作数的 `UserList.__radd__`
+  把拼接接回去。
 
 ## metadata
 

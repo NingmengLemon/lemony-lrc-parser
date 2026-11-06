@@ -18,7 +18,8 @@
 
 - `str in <模型>` 统一抛 `TypeError`; 文本查找用 `contains_text()` /
   `find_text()`.
-- `Lyrics` 的 `+` / `+=` 移除, 调用抛 `TypeError`; 合并用 `combine` /
+- `Lyrics` 的 `+` / `+=` 移除, 直接抛 `TypeError`; 不返回 `NotImplemented`, 避免
+  右操作数的 `UserList.__radd__` 把拼接恢复回来. 合并用 `combine` /
   `combine_inplace`.
 - CLI `validate --strict` 移除; 用 `--fail-on-error`.
 

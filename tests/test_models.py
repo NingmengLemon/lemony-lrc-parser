@@ -768,7 +768,7 @@ class TestModelProtocols:
 
 
 class TestUnsupportedOperators:
-    """不支持的运算返回 ``NotImplemented``, 让 Python 自己抛 ``TypeError``."""
+    """``+`` / ``+=`` 直接抛 TypeError; 乘法等返回 NotImplemented, 由 Python 抛 TypeError."""
 
     def test_add_non_lyrics(self) -> None:
         lyrics = Lyrics([_line(0, "x")])
