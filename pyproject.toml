@@ -124,6 +124,6 @@ commands = [
 ]
 
 [tool.ty.rules]
-# Lyrics 有意收窄 UserList 的运算符重载签名 (禁用 __mul__ 系列, __add__ 仅
-# 接受 Lyrics 等), 属设计取舍而非笔误, 因此整体忽略该规则.
+# Lyrics 有意收窄 UserList 的运算符重载签名 (禁用 __mul__ 系列,
+# __add__ / __iadd__ 改为抛 TypeError), 属设计取舍而非笔误, 因此整体忽略该规则.
 invalid-method-override = "ignore"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import warnings
+from collections import UserList
 
 import pytest
 
@@ -122,7 +123,7 @@ class TestLyricLineText:
         assert LyricLine(start=1000, end=1000).duration == 0
 
     def test_contains_text_is_the_explicit_api(self) -> None:
-        """文本查找走 contains_text(); `in` 的旧语义保留但会告警."""
+        """文本查找走 contains_text(); ``in`` 对 str 抛 TypeError."""
         content = BasicLyricLine(
             [
                 LyricToken(content="Hello ", start=1000, end=1500),
@@ -229,17 +230,40 @@ class TestRemovedMergeOperators:
         assert [line.text for line in main] == ["A"]
         assert [line.start for line in main] == [1000]
 
-    def test_dunder_add_and_iadd_return_notimplemented(self) -> None:
-        """直接调 dunder 时返回 NotImplemented, 由 Python 抛 TypeError."""
+    def test_dunder_add_and_iadd_raise(self) -> None:
+        """直接调 dunder 也抛 TypeError, 不再返回 NotImplemented."""
         main = Lyrics([_line(1000, "A")])
         other = Lyrics([_line(1000, "B")])
 
-        assert main.__add__(other) is NotImplemented
-        assert main.__iadd__(other) is NotImplemented
-        assert main.__add__("not lyrics") is NotImplemented
+        with pytest.raises(TypeError, match=r"Lyrics \+"):
+            main.__add__(other)
+        with pytest.raises(TypeError, match=r"Lyrics \+="):
+            main.__iadd__(other)
+        with pytest.raises(TypeError):
+            main.__add__("not lyrics")
 
         assert [line.text for line in main] == ["A"]
         assert main[0].reference_lines == []
+
+    def test_add_rejects_userlist_rhs(self) -> None:
+        """RHS 的 UserList.__radd__ 不能把拼接恢复回来."""
+        lyrics = Lyrics([_line(1000, "A")])
+
+        with pytest.raises(TypeError):
+            _ = lyrics + BasicLyricLine([LyricToken(content="x")])
+        with pytest.raises(TypeError):
+            _ = lyrics + UserList([_line(1000, "B")])
+
+    def test_iadd_rejects_userlist_rhs_without_mutation(self) -> None:
+        """+= 也不会把名字改绑成 UserList."""
+        lyrics = Lyrics([_line(1000, "A")])
+        target = lyrics
+
+        with pytest.raises(TypeError):
+            target += BasicLyricLine([LyricToken(content="x")])
+
+        assert [line.text for line in lyrics] == ["A"]
+        assert target is lyrics
 
 
 class TestSafeMutation:

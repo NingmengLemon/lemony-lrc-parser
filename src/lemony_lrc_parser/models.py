@@ -61,14 +61,17 @@ __all__ = [
 ]
 
 
-def _reject_ambiguous_contains(owner: str, method: str) -> NoReturn:
+def _reject_ambiguous_contains(owner: object) -> NoReturn:
     """拒绝 ``str in <owner>`` 这类歧义用法.
 
     ``in`` 在这些模型上历史语义各不相同 (子串 / 词元相等 / 行相等), 用户很容易
     误读, 所以统一抛 ``TypeError``, 引导到显式的 ``contains_text()`` /
     ``find_text()``.
     """
-    raise TypeError(f"`str in {owner}` is ambiguous; use `{method}()` for text lookup")
+    name = type(owner).__name__
+    raise TypeError(
+        f"`str in {name}` is ambiguous; use `{name}.contains_text()` for text lookup"
+    )
 
 
 class LyricTokenDict(TypedDict):
@@ -234,7 +237,7 @@ class LyricToken:
             请用 :meth:`contains_text`.
         """
         if isinstance(key, str):
-            _reject_ambiguous_contains("token", "LyricToken.contains_text")
+            _reject_ambiguous_contains(self)
         return False
 
     def copy(self) -> LyricToken:
@@ -294,7 +297,7 @@ class BasicLyricLine(UserList[LyricToken]):
             ``in`` 在文本和词元之间有歧义; 文本查找请用 :meth:`contains_text`.
         """
         if isinstance(item, str):
-            _reject_ambiguous_contains("line", "BasicLyricLine.contains_text")
+            _reject_ambiguous_contains(self)
         return super().__contains__(item)
 
     def __str__(self) -> str:
@@ -403,7 +406,7 @@ class LyricLine:
         文本查找请用 :meth:`contains_text`.
         """
         if isinstance(item, str):
-            _reject_ambiguous_contains("lyric_line", "LyricLine.contains_text")
+            _reject_ambiguous_contains(self)
         return any(token == item for token in self.content)
 
     @overload
@@ -629,7 +632,7 @@ class Lyrics(UserList[LyricLine]):
             请用 :meth:`contains_text` / :meth:`find_text`.
         """
         if isinstance(item, str):
-            _reject_ambiguous_contains("lyrics", "Lyrics.contains_text")
+            _reject_ambiguous_contains(self)
         return item in self.data
 
     @override
@@ -653,24 +656,29 @@ class Lyrics(UserList[LyricLine]):
         return super().__eq__(other)
 
     @override
-    def __add__(self, other: object) -> NotImplementedType:
+    def __add__(self, other: object) -> NoReturn:
         """``a + b`` 不再支持; 用 :meth:`combine` 合并并显式选择是否保留未匹配行.
 
-        0.6.0 移除 ``+`` (与 ``UserList`` 的列表拼接太容易混淆), 返回
-        ``NotImplemented`` 让 Python 抛 ``TypeError``; 改用
-        ``combine(other, other_as_refline_only=False)`` 可保留未匹配行.
+        0.6.0 移除 ``+`` (与 ``UserList`` 的列表拼接太容易混淆), 直接抛
+        ``TypeError``; 改用 ``combine(other, other_as_refline_only=False)``
+        可保留未匹配行.
         """
-        return NotImplemented
+        raise TypeError(
+            "`Lyrics +` is removed; use `combine(other, other_as_refline_only=False)`"
+        )
 
     @override
-    def __iadd__(self, value: object) -> NotImplementedType:
+    def __iadd__(self, value: object) -> NoReturn:
         """``a += b`` 不再支持; 用 :meth:`combine_inplace` 原地合并.
 
-        0.6.0 移除 ``+=``, 返回 ``NotImplemented``, 不再回落到 ``UserList`` 的
+        0.6.0 移除 ``+=``, 直接抛 ``TypeError``, 不再回落到 ``UserList`` 的
         列表拼接; 改用
         ``combine_inplace(value, other_as_refline_only=False)``.
         """
-        return NotImplemented
+        raise TypeError(
+            "`Lyrics +=` is removed; use "
+            "`combine_inplace(value, other_as_refline_only=False)`"
+        )
 
     @override
     def __radd__(self, other: Any) -> NotImplementedType:
