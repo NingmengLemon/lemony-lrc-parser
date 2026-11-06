@@ -137,12 +137,11 @@ class TestLyricLineText:
         assert line.content.contains_text("lo Wo")
         assert not line.contains_text("nope")
 
-        # 旧行为保留: BasicLyricLine 的子串语义, LyricLine 仍是词元相等判定
-        # (即 str 恒为 False) —— 两者都会发 DeprecationWarning.
-        with pytest.warns(DeprecationWarning, match="BasicLyricLine.contains_text"):
-            assert "Hello" in line.content
-        with pytest.warns(DeprecationWarning, match="LyricLine.contains_text"):
-            assert "Hello" not in line
+        # str in 现在统一抛 TypeError; 文本查找走显式方法
+        with pytest.raises(TypeError, match="BasicLyricLine.contains_text"):
+            _ = "Hello" in line.content
+        with pytest.raises(TypeError, match="LyricLine.contains_text"):
+            _ = "Hello" in line
 
         # 词元判定在两个模型上都保持"相等"语义, 且不发告警
         with warnings.catch_warnings():
@@ -206,68 +205,41 @@ class TestLyricsCombine:
         assert main.metadata.get("ti") == "Original"
 
 
-class TestLyricsAdd:
-    """测试已弃用的 ``+`` / ``+=``: 行为保留, 但发 ``DeprecationWarning``."""
+class TestRemovedMergeOperators:
+    """``+`` / ``+=`` 在 0.6.0 移除, 不再合并."""
 
-    def test_add_operator(self) -> None:
-        """``+`` 仍然合并, 并提示改用 ``combine``."""
+    def test_add_raises_type_error(self) -> None:
         main = Lyrics([_line(1000, "Hello")])
         translation = Lyrics([_line(1000, "你好")])
 
-        with pytest.warns(
-            DeprecationWarning,
-            match=r"Lyrics \+.*combine\(.*other_as_refline_only=False",
-        ):
-            combined = main + translation
+        with pytest.raises(TypeError):
+            _ = main + translation
 
-        assert len(combined) == 1
-        assert combined[0].content[0].content == "Hello"
-        assert len(combined[0].reference_lines) == 1
+        assert [line.text for line in main] == ["Hello"]
+        assert main[0].reference_lines == []
 
-    def test_add_merges_metadata(self) -> None:
-        """``+`` 合并 metadata: self 优先, other 独有的 key 追加."""
-        main = Lyrics([_line(1000, "A")], metadata={"ti": "Main"})
-        other = Lyrics([_line(1000, "B")], metadata={"ti": "Other", "ar": "Artist"})
-
-        with pytest.warns(DeprecationWarning):
-            combined = main + other
-
-        assert combined.metadata.get("ti") == "Main"
-        assert combined.metadata.get("ar") == "Artist"
-
-    def test_add_with_non_lyrics(self) -> None:
-        """非 ``Lyrics`` 操作数仍然返回 ``NotImplemented``, 不发弃用警告."""
-        lyrics = Lyrics()
-        # 故意传错类型: 运行时会走 isinstance 分支返回 NotImplemented
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            result = lyrics.__add__("not lyrics")  # ty: ignore[invalid-argument-type]
-        assert result is NotImplemented
-
-    def test_add_keeps_unmatched_lines(self) -> None:
-        """``+`` 不丢弃时间戳对不上的行 (与 combine 默认行为不同) ."""
+    def test_iadd_raises_type_error_without_mutation(self) -> None:
         main = Lyrics([_line(1000, "A")])
         other = Lyrics([_line(9000, "B")])
 
-        with pytest.warns(DeprecationWarning):
-            combined = main + other
+        target = main
+        with pytest.raises(TypeError):
+            target += other
 
-        assert [line.text for line in combined] == ["A", "B"]
-        assert [line.start for line in combined] == [1000, 9000]
+        assert [line.text for line in main] == ["A"]
+        assert [line.start for line in main] == [1000]
 
-    def test_iadd_keeps_unmatched_lines(self) -> None:
-        """``+=`` 同样不丢行, 并提示改用 ``combine_inplace``."""
+    def test_dunder_add_and_iadd_return_notimplemented(self) -> None:
+        """直接调 dunder 时返回 NotImplemented, 由 Python 抛 TypeError."""
         main = Lyrics([_line(1000, "A")])
-        other = Lyrics([_line(9000, "B")])
+        other = Lyrics([_line(1000, "B")])
 
-        with pytest.warns(
-            DeprecationWarning,
-            match=r"Lyrics \+=.*combine_inplace\(.*other_as_refline_only=False",
-        ):
-            main += other
+        assert main.__add__(other) is NotImplemented
+        assert main.__iadd__(other) is NotImplemented
+        assert main.__add__("not lyrics") is NotImplemented
 
-        assert [line.text for line in main] == ["A", "B"]
-        assert [line.start for line in main] == [1000, 9000]
+        assert [line.text for line in main] == ["A"]
+        assert main[0].reference_lines == []
 
 
 class TestSafeMutation:
@@ -461,23 +433,6 @@ class TestLyricLineStartValidation:
 class TestLyricsCombineDuplicateStarts:
     """self 含重复 start 时合并不得丢行."""
 
-    def test_add_preserves_duplicate_start_lines(self) -> None:
-        """+ 运算符保留 self 中同 start 的多行, other 挂到首行.
-
-        此前 ``combine_inplace`` 用 ``dict[start] -> line`` 建池, self 中
-        同 start 的后行会覆盖前行, 导致静默丢行.
-        """
-        main = Lyrics([_line(1000, "A"), _line(1000, "B")])
-        other = Lyrics([_line(1000, "你好")])
-
-        with pytest.warns(DeprecationWarning):
-            combined = main + other
-
-        assert [line.text for line in combined] == ["A", "B"]
-        assert [line.start for line in combined] == [1000, 1000]
-        assert combined[0].reference_lines[0].text == "你好"
-        assert combined[1].reference_lines == []
-
     def test_combine_preserves_duplicate_start_lines(self) -> None:
         """combine 同样保留 self 中同 start 的多行."""
         main = Lyrics([_line(1000, "A"), _line(1000, "B")])
@@ -487,14 +442,6 @@ class TestLyricsCombineDuplicateStarts:
 
         assert [line.text for line in combined] == ["A", "B"]
         assert combined[0].reference_lines[0].text == "你好"
-
-    def test_iadd_preserves_duplicate_start_lines(self) -> None:
-        """+= 同样保留 self 中同 start 的多行."""
-        main = Lyrics([_line(1000, "A"), _line(1000, "B")])
-        with pytest.warns(DeprecationWarning):
-            main += Lyrics([_line(2000, "C")])
-
-        assert [line.text for line in main] == ["A", "B", "C"]
 
     def test_combine_rejects_single_lyric_line(self) -> None:
         """传入单个 LyricLine 应显式报错, 而不是静默 no-op."""
@@ -585,12 +532,12 @@ class TestTextSearch:
         assert [line.text for line in lyrics.find_text("你好")] == ["Hello World"]
         assert lyrics.find_text("missing") == []
 
-    def test_str_in_lyrics_keeps_old_semantics_with_warning(self) -> None:
-        """`"xxx" in lyrics` 仍是行相等判定 (恒 False), 但会告警."""
+    def test_str_in_lyrics_raises_type_error(self) -> None:
+        """`"xxx" in lyrics` 不再静默比较, 直接抛 TypeError."""
         lyrics = self._lyrics()
 
-        with pytest.warns(DeprecationWarning, match="Lyrics.contains_text"):
-            assert "Hello" not in lyrics
+        with pytest.raises(TypeError, match="Lyrics.contains_text"):
+            _ = "Hello" in lyrics
 
     def test_line_in_lyrics_still_works_without_warning(self) -> None:
         """行对象判定不受影响, 也不该打扰用户."""
@@ -607,8 +554,8 @@ class TestTextSearch:
 
         assert token.contains_text("ell")
         assert not token.contains_text("Helloo")
-        with pytest.warns(DeprecationWarning, match="LyricToken.contains_text"):
-            assert "ell" in token
+        with pytest.raises(TypeError, match="LyricToken.contains_text"):
+            _ = "ell" in token
         # 非 str 的成员判定保持旧行为: 恒 False, 且不告警
         with warnings.catch_warnings():
             warnings.simplefilter("error")
@@ -804,7 +751,7 @@ class TestUnsupportedOperators:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             with pytest.raises(TypeError):
-                lyrics + [_line(1, "y")]  # ty: ignore[unsupported-operator]  # noqa: RUF005
+                lyrics + [_line(1, "y")]  # noqa: RUF005
             with pytest.raises(TypeError):
                 [_line(1, "y")] + lyrics  # noqa: RUF005
 
@@ -813,7 +760,7 @@ class TestUnsupportedOperators:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             with pytest.raises(TypeError):
-                lyrics += 1  # ty: ignore[unsupported-operator]
+                lyrics += 1
 
     def test_multiplication_is_not_supported(self) -> None:
         """``UserList`` 的重复拼接对歌词没有意义 (会造出同时间戳的重复行)."""

@@ -153,7 +153,7 @@ for word in line.content:
 
 按文本查找请使用显式方法: `in` 在四个模型上的历史语义各不相同
 (`LyricToken` / `BasicLyricLine` 是子串, `LyricLine` 是词元相等, `Lyrics` 是行相等),
-`"xxx" in <模型>` 保留旧行为但会发 `DeprecationWarning`, 0.6.0 起改为抛 `TypeError`:
+`"xxx" in <模型>` 现在统一抛 `TypeError`:
 
 ```python
 from lemony_lrc_parser import Lyrics
@@ -244,8 +244,8 @@ print(report.exact_matches, report.fuzzy_matches, report.unmatched_other)
 `merge_with_report` 返回合并结果和 `MergeReport`; 默认 `tolerance_ms=0` 只做精确匹配,
 几毫秒的偏差可以传 10 一类的值, 模糊匹配对在报告里可查.
 
-`+` / `+=` 在 0.5.x 仍可用, 但会发 `DeprecationWarning`; 0.6.0 移除. 需要合并时
-用 `combine(other, other_as_refline_only=False)` 或
+`+` / `+=` 已移除, 调用会抛 `TypeError`. 需要合并时用
+`combine(other, other_as_refline_only=False)` 或
 `combine_inplace(other, other_as_refline_only=False)`; `combine` 的默认值会丢掉
 对不上的行.
 
@@ -753,8 +753,8 @@ CLI 读写都不做换行转换. `offset` 默认 (`--line-ending keep`) 沿用�
 `validate` 先输出解析报告里的事件 (位置是源文件行号, 如 `line 3`), 再输出一致性校验
 的问题 (位置是解析后的行下标, 如 `lyrics[2]`). 属于 `STRICT_ERROR_CODES` 的解析事件
 与校验的 error 级问题都算 error. `--fail-on-error` 只影响退出码, 与 API 的
-`ParseOptions(strict=True)` (解析时当场抛异常) 不是一回事; 旧名 `--strict` 在
-0.5.x 里仍可用, 0.6.0 移除.
+`ParseOptions(strict=True)` (解析时当场抛异常) 不是一回事. 旧名 `--strict` 已移除,
+用 `--fail-on-error`.
 
 ### 字幕格式转换 (SRT / WebVTT)
 

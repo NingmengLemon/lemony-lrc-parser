@@ -12,6 +12,16 @@
 
 ## [Unreleased]
 
+### Removed
+
+以下为 0.6.0 的破坏性改动.
+
+- `str in <模型>` 统一抛 `TypeError`; 文本查找用 `contains_text()` /
+  `find_text()`.
+- `Lyrics` 的 `+` / `+=` 移除, 调用抛 `TypeError`; 合并用 `combine` /
+  `combine_inplace`.
+- CLI `validate --strict` 移除; 用 `--fail-on-error`.
+
 ### Tooling
 
 - sdist 排除 `docs/discussions/`; 本地构建不再把被 gitignore 的讨论记录打包,

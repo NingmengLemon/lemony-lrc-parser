@@ -14,21 +14,20 @@ from __future__ import annotations
 
 import re
 import sys
-import warnings
 from collections import UserList
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import (
     TYPE_CHECKING,
     Any,
-    Literal,
+    NoReturn,
     SupportsIndex,
     TextIO,
     TypedDict,
     overload,
 )
 
-from typing_extensions import Self, override
+from typing_extensions import override
 
 from ._utils import DC_SLOTS
 from .exceptions import ProgrammingError, TimestampUnderflowError
@@ -62,38 +61,14 @@ __all__ = [
 ]
 
 
-def _warn_ambiguous_contains(owner: str, method: str) -> None:
-    """提示 ``str in <owner>`` 这类歧义用法.
+def _reject_ambiguous_contains(owner: str, method: str) -> NoReturn:
+    """拒绝 ``str in <owner>`` 这类歧义用法.
 
-    只发告警, **不改变行为**: ``in`` 在这些模型上历史语义各不相同 (子串 /
-    词元相等 / 行相等), 用户很容易误读, 因此引导到显式的
-    ``contains_text()`` / ``find_text()``. 0.6.0 起 ``str in <模型>`` 抛
-    ``TypeError``.
+    ``in`` 在这些模型上历史语义各不相同 (子串 / 词元相等 / 行相等), 用户很容易
+    误读, 所以统一抛 ``TypeError``, 引导到显式的 ``contains_text()`` /
+    ``find_text()``.
     """
-    warnings.warn(
-        f"`str in {owner}` is ambiguous (substring? token equality? line "
-        f"equality?); use `{method}()` for text lookup. Behavior is unchanged "
-        f"for now; starting with 0.6.0 it raises TypeError.",
-        DeprecationWarning,
-        stacklevel=3,
-    )
-
-
-def _warn_deprecated_merge_operator(operator: Literal["+", "+="]) -> None:
-    """提示 ``+`` / ``+=`` 已弃用.
-
-    这两个运算符把"按时间戳合并"写成列表运算的样子, 且固定
-    ``other_as_refline_only=False``, 与 :meth:`Lyrics.combine` 的默认行为不同.
-    0.5.x 保留行为并发 ``DeprecationWarning``, 0.6.0 移除.
-    """
-    replacement = "combine" if operator == "+" else "combine_inplace"
-    warnings.warn(
-        f"`Lyrics {operator}` is deprecated; use "
-        f"`{replacement}(..., other_as_refline_only=False)` instead. "
-        f"It will be removed in 0.6.0.",
-        DeprecationWarning,
-        stacklevel=3,
-    )
+    raise TypeError(f"`str in {owner}` is ambiguous; use `{method}()` for text lookup")
 
 
 class LyricTokenDict(TypedDict):
@@ -252,16 +227,14 @@ class LyricToken:
         return needle in self.content
 
     def __contains__(self, key: object) -> bool:
-        """成员判定: ``str`` 走子串判定, 其它类型恒为 ``False``.
+        """成员判定: ``str`` 抛 ``TypeError``, 其它类型恒为 ``False``.
 
         Note:
-            ``str`` 用法会发 :class:`DeprecationWarning` —— ``in`` 既可能被
-            理解成"文本包含"也可能被理解成"词元相等", 文本查找请用
-            :meth:`contains_text`. 行为本身保持不变.
+            ``in`` 既可能被理解成"文本包含"也可能被理解成"词元相等"; 文本查找
+            请用 :meth:`contains_text`.
         """
         if isinstance(key, str):
-            _warn_ambiguous_contains("token", "LyricToken.contains_text")
-            return key in self.content
+            _reject_ambiguous_contains("token", "LyricToken.contains_text")
         return False
 
     def copy(self) -> LyricToken:
@@ -294,10 +267,10 @@ class BasicLyricLine(UserList[LyricToken]):
     对于单段整行歌词, 此列表长度通常为 1; 对于逐字歌词, 长度为各词元数量.
 
     Note:
-        文本查找请用 :meth:`contains_text` (子串判定) 或 :meth:`LyricLine.contains_text`;
-        ``"xxx" in line`` 虽然保留旧的子串语义, 但会发
-        :class:`DeprecationWarning` —— 同一个 ``in`` 在不同模型上语义不一致,
-        容易误读. 词元相等判定请直接用 ``token in line`` 以外的显式写法
+        文本查找请用 :meth:`contains_text` (子串判定) 或
+        :meth:`LyricLine.contains_text`; ``"xxx" in line`` 会抛
+        :class:`TypeError` —— 同一个 ``in`` 在不同模型上语义不一致, 容易误读.
+        词元相等判定请直接用 ``token in line`` 以外的显式写法
         (``any(token == t for t in line)``) 或列表方法.
 
     Note:
@@ -315,15 +288,13 @@ class BasicLyricLine(UserList[LyricToken]):
         return needle in self.text
 
     def __contains__(self, item: object) -> bool:
-        """成员判定: ``str`` 走子串判定, 其它类型走列表相等判定.
+        """成员判定: ``str`` 抛 ``TypeError``, 其它类型走列表相等判定.
 
         Note:
-            ``str`` 用法会发 :class:`DeprecationWarning`; 文本查找请用
-            :meth:`contains_text`. 行为本身保持不变.
+            ``in`` 在文本和词元之间有歧义; 文本查找请用 :meth:`contains_text`.
         """
         if isinstance(item, str):
-            _warn_ambiguous_contains("line", "BasicLyricLine.contains_text")
-            return item in self.text
+            _reject_ambiguous_contains("line", "BasicLyricLine.contains_text")
         return super().__contains__(item)
 
     def __str__(self) -> str:
@@ -426,14 +397,13 @@ class LyricLine:
         )
 
     def __contains__(self, item: object) -> bool:
-        """成员判定: 按**词元相等**判定 (与历史行为一致).
+        """成员判定: 按**词元相等**判定; ``str`` 抛 ``TypeError``.
 
-        ``LyricLine`` 只迭代词元, 所以 ``"hello" in line`` 恒为 ``False``;
-        文本查找请用 :meth:`contains_text`. ``str`` 用法会发
-        :class:`DeprecationWarning`, 但**行为不变** (仍是词元相等判定).
+        ``LyricLine`` 只迭代词元, 所以 ``"hello" in line`` 没有合理语义;
+        文本查找请用 :meth:`contains_text`.
         """
         if isinstance(item, str):
-            _warn_ambiguous_contains("lyric_line", "LyricLine.contains_text")
+            _reject_ambiguous_contains("lyric_line", "LyricLine.contains_text")
         return any(token == item for token in self.content)
 
     @overload
@@ -489,8 +459,7 @@ class Lyrics(UserList[LyricLine]):
 
     Note:
         按文本查找用 :meth:`contains_text` / :meth:`find_text` (子串, 区分大小写);
-        ``"xxx" in lyrics`` 是**行相等**判定, 对字符串恒为 ``False``, 该用法会发
-        :class:`DeprecationWarning`.
+        ``"xxx" in lyrics`` 会抛 :class:`TypeError`; 非 ``str`` 的成员判定按行相等.
 
     Attributes:
         metadata: 元数据键值对 (如 ``ti``、``ar``、``offset`` 等) , 类型是
@@ -565,8 +534,8 @@ class Lyrics(UserList[LyricLine]):
         """任一行 (含参考行) 的文本是否包含 ``needle``.
 
         子串判定, 区分大小写. 这是"按文本找歌词"的唯一明确入口;
-        ``"xxx" in lyrics`` 保留旧的**行相等**语义 (对 ``str`` 恒为 ``False``)
-        并发 :class:`DeprecationWarning`.
+        ``"xxx" in lyrics`` 会抛 :class:`TypeError`; 文本查找用
+        :meth:`contains_text` / :meth:`find_text`.
         """
         from .query import contains_text as query_contains_text
 
@@ -653,15 +622,14 @@ class Lyrics(UserList[LyricLine]):
         return query_lines_in_range(self, start_ms, end_ms)
 
     def __contains__(self, item: object) -> bool:
-        """成员判定: 按**行相等**判定 (与 ``UserList`` 的历史行为一致).
+        """成员判定: 按**行相等**判定; ``str`` 抛 ``TypeError``.
 
         Note:
-            ``str`` 会发 :class:`DeprecationWarning` (``"xxx" in lyrics`` 恒为
-            ``False``, 但很容易被误读成文本搜索); 文本查找请用
-            :meth:`contains_text` / :meth:`find_text`. 行为本身不变.
+            ``str`` 在歌词容器里容易被误读成文本搜索, 因此直接拒绝; 文本查找
+            请用 :meth:`contains_text` / :meth:`find_text`.
         """
         if isinstance(item, str):
-            _warn_ambiguous_contains("lyrics", "Lyrics.contains_text")
+            _reject_ambiguous_contains("lyrics", "Lyrics.contains_text")
         return item in self.data
 
     @override
@@ -685,33 +653,24 @@ class Lyrics(UserList[LyricLine]):
         return super().__eq__(other)
 
     @override
-    def __add__(self, other: Lyrics) -> Lyrics:
-        """``a + b``: 按时间戳合并两份歌词, 返回新实例, **不丢弃任何行**.
+    def __add__(self, other: object) -> NotImplementedType:
+        """``a + b`` 不再支持; 用 :meth:`combine` 合并并显式选择是否保留未匹配行.
 
-        Deprecated:
-            0.5.x 保留行为并发 ``DeprecationWarning``, 0.6.0 移除. ``+`` 容易与
-            列表拼接混淆, 且固定 ``other_as_refline_only=False``, 与
-            :meth:`combine` 的默认行为不同. 改用
-            ``combine(other, other_as_refline_only=False)``.
+        0.6.0 移除 ``+`` (与 ``UserList`` 的列表拼接太容易混淆), 返回
+        ``NotImplemented`` 让 Python 抛 ``TypeError``; 改用
+        ``combine(other, other_as_refline_only=False)`` 可保留未匹配行.
         """
-        if not isinstance(other, Lyrics):
-            return NotImplemented
-        _warn_deprecated_merge_operator("+")
-        return self.combine(other, other_as_refline_only=False)
+        return NotImplemented
 
     @override
-    def __iadd__(self, value: Lyrics) -> Self:
-        """``a += b``: 原地按时间戳合并, 语义与 :meth:`__add__` 一致 (不丢行).
+    def __iadd__(self, value: object) -> NotImplementedType:
+        """``a += b`` 不再支持; 用 :meth:`combine_inplace` 原地合并.
 
-        Deprecated:
-            同 :meth:`__add__`. 0.6.0 移除; 改用
-            ``combine_inplace(value, other_as_refline_only=False)``.
+        0.6.0 移除 ``+=``, 返回 ``NotImplemented``, 不再回落到 ``UserList`` 的
+        列表拼接; 改用
+        ``combine_inplace(value, other_as_refline_only=False)``.
         """
-        if not isinstance(value, Lyrics):
-            return NotImplemented
-        _warn_deprecated_merge_operator("+=")
-        self.combine_inplace(value, other_as_refline_only=False)
-        return self
+        return NotImplemented
 
     @override
     def __radd__(self, other: Any) -> NotImplementedType:

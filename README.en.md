@@ -157,7 +157,6 @@ for word in line.content:
 Use the explicit methods for text lookup. `in` has different historical
 semantics across the four models (`LyricToken` / `BasicLyricLine` are substring,
 `LyricLine` is token equality, `Lyrics` is line equality), so `"xxx" in <model>`
-keeps its old behavior but emits a `DeprecationWarning`; starting with 0.6.0 it
 raises `TypeError`:
 
 ```python
@@ -251,8 +250,8 @@ print(report.exact_matches, report.fuzzy_matches, report.unmatched_other)
 `tolerance_ms=0` is exact matching only; a value such as 10 covers a few
 milliseconds of drift, and the fuzzy pairs are visible in the report.
 
-`+` / `+=` still work in 0.5.x but emit a `DeprecationWarning`; they are removed
-in 0.6.0. Use `combine(other, other_as_refline_only=False)` or
+`+` / `+=` are removed and raise `TypeError`. Use
+`combine(other, other_as_refline_only=False)` or
 `combine_inplace(other, other_as_refline_only=False)`; the default `combine`
 drops lines that do not match.
 
@@ -821,7 +820,7 @@ parsed lyrics, e.g. `lyrics[2]`). Parse events in `STRICT_ERROR_CODES` and
 error-level validation issues both count as errors. `--fail-on-error` only
 affects the exit code; it is not the same thing as the API's
 `ParseOptions(strict=True)`, which raises during parsing. The old name `--strict`
-still works in 0.5.x and goes away in 0.6.0.
+has been removed; use `--fail-on-error`.
 
 ### Subtitle Conversion (SRT / WebVTT)
 

@@ -175,17 +175,18 @@ class TestCLIValidate:
         finally:
             Path(path).unlink(missing_ok=True)
 
-    def test_deprecated_strict_flag_still_works(
+    def test_strict_flag_is_rejected(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """--strict 是 --fail-on-error 的旧名: 仍然生效, 但提示改名."""
+        """--strict 已在 0.6.0 移除, 只保留 --fail-on-error."""
         path = tmp_path / "orphan.lrc"
         path.write_text("[00:01.000]a\n\norphan\n", encoding="utf-8")
-        rc = main(["validate", "--strict", str(path)])
-        captured = capsys.readouterr()
-        assert rc == 1
-        assert "--strict is deprecated" in captured.err
-        assert "--fail-on-error" in captured.err
+
+        with pytest.raises(SystemExit) as exc:
+            main(["validate", "--strict", str(path)])
+
+        assert exc.value.code == 2
+        assert "--strict" in capsys.readouterr().err
 
 
 class TestCLIOffset:
