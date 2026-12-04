@@ -59,15 +59,6 @@ def _resolve_args(args: list[str] | None = None) -> argparse.Namespace:
             "完整输出."
         ),
     )
-    # 0.4.x 的旧名. 它与 API 的 ParseOptions(strict=True) 同名却不同义 (那边是
-    # 解析时当场抛异常), 所以改名; 0.5.x 里仍接受并提示, 0.6.0 移除.
-    p_val.add_argument(
-        "--strict",
-        dest="deprecated_strict",
-        action="store_true",
-        default=False,
-        help=argparse.SUPPRESS,
-    )
 
     # ---- offset ----
     p_off = sub.add_parser("offset", help="对 LRC 文件整体时间偏移")
@@ -234,15 +225,7 @@ def main(args: list[str] | None = None) -> int:
     ns = _resolve_args(args)
 
     if ns.command == "validate":
-        if ns.deprecated_strict:
-            print(
-                "Warning: --strict is deprecated and will be removed in 0.6.0; "
-                "use --fail-on-error",
-                file=sys.stderr,
-            )
-        return _validate(
-            ns.file, fail_on_error=ns.fail_on_error or ns.deprecated_strict
-        )
+        return _validate(ns.file, fail_on_error=ns.fail_on_error)
 
     elif ns.command == "offset":
         loaded = _read_lrc(ns.file)

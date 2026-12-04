@@ -1,6 +1,6 @@
 [project]
 name = "lemony-lrc-parser"
-version = "0.5.1"
+version = "0.6.0"
 authors = [{ name = "LemonekoUwU", email = "lemoneko233uwu@gmail.com" }]
 license = "MIT"
 description = "A simple LRC parser for Python."
@@ -65,6 +65,10 @@ include = [
     "/uv.lock",
 ]
 
+# docs/discussions 是本机讨论记录, .gitignore 已经忽略它; "/docs" 的显式
+# include 会绕过忽略规则, 所以这里再排除一次.
+exclude = ["/docs/discussions"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
@@ -120,6 +124,6 @@ commands = [
 ]
 
 [tool.ty.rules]
-# Lyrics 有意收窄 UserList 的运算符重载签名 (禁用 __mul__ 系列, __add__ 仅
-# 接受 Lyrics 等), 属设计取舍而非笔误, 因此整体忽略该规则.
+# Lyrics 有意收窄 UserList 的运算符重载签名 (禁用 __mul__ 系列,
+# __add__ / __iadd__ 改为抛 TypeError), 属设计取舍而非笔误, 因此整体忽略该规则.
 invalid-method-override = "ignore"

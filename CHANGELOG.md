@@ -12,6 +12,36 @@
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-05
+
+破坏性版本: 移除 0.5.x 的弃用项, 这些接口不再产生 `DeprecationWarning`. 从
+0.5.x 升级前请看下面的迁移说明; 没有使用这些旧接口的代码不需要改动.
+
+### 从 0.5.x 迁移
+
+- `"text" in <模型>` 不再返回布尔值, 统一抛 `TypeError`. 文本查找改用
+  `contains_text()` / `find_text()`; 逐行正则仍用 `find_regex()`.
+- `Lyrics` 的 `+` / `+=` 已移除, 调用直接抛 `TypeError`. 合并改用
+  `combine(other, other_as_refline_only=False)` 或
+  `combine_inplace(other, other_as_refline_only=False)`; 想丢掉对不上的行时,
+  用 `combine` 的默认值 `other_as_refline_only=True`.
+- CLI `validate --strict` 已移除; 改用 `--fail-on-error`. 它只影响退出码, 与
+  API 的 `ParseOptions(strict=True)` 不是一回事.
+
+### Removed
+
+- `str in <模型>` 统一抛 `TypeError`; 文本查找用 `contains_text()` /
+  `find_text()`.
+- `Lyrics` 的 `+` / `+=` 移除, 直接抛 `TypeError`; 不返回 `NotImplemented`, 避免
+  右操作数的 `UserList.__radd__` 把拼接恢复回来. 合并用 `combine` /
+  `combine_inplace`.
+- CLI `validate --strict` 移除; 用 `--fail-on-error`.
+
+### Tooling
+
+- sdist 排除 `docs/discussions/`; 本地构建不再把被 gitignore 的讨论记录打包,
+  `tools/check_sdist.py` 增加对应检查.
+
 ## [0.5.1] — 2026-11-03
 
 非破坏性功能版本: 新增时间范围查询、毫秒级容差合并与 Python 3.16 支持;
@@ -780,7 +810,8 @@
 
 - 项目初始版本: LRC 解析与序列化, 时间标签工具, tox 配置.
 
-[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.4.1...v0.5.0
 [0.5.0rc1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.0b3...v0.5.0rc1
