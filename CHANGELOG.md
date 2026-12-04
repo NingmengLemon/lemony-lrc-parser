@@ -12,9 +12,23 @@
 
 ## [Unreleased]
 
-### Removed
+## [0.6.0] — 2026-12-05
 
-以下为 0.6.0 的破坏性改动.
+破坏性版本: 移除 0.5.x 的弃用项, 这些接口不再产生 `DeprecationWarning`. 从
+0.5.x 升级前请看下面的迁移说明; 没有使用这些旧接口的代码不需要改动.
+
+### 从 0.5.x 迁移
+
+- `"text" in <模型>` 不再返回布尔值, 统一抛 `TypeError`. 文本查找改用
+  `contains_text()` / `find_text()`; 逐行正则仍用 `find_regex()`.
+- `Lyrics` 的 `+` / `+=` 已移除, 调用直接抛 `TypeError`. 合并改用
+  `combine(other, other_as_refline_only=False)` 或
+  `combine_inplace(other, other_as_refline_only=False)`; 想丢掉对不上的行时,
+  用 `combine` 的默认值 `other_as_refline_only=True`.
+- CLI `validate --strict` 已移除; 改用 `--fail-on-error`. 它只影响退出码, 与
+  API 的 `ParseOptions(strict=True)` 不是一回事.
+
+### Removed
 
 - `str in <模型>` 统一抛 `TypeError`; 文本查找用 `contains_text()` /
   `find_text()`.
@@ -796,7 +810,8 @@
 
 - 项目初始版本: LRC 解析与序列化, 时间标签工具, tox 配置.
 
-[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.4.1...v0.5.0
 [0.5.0rc1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.0b3...v0.5.0rc1
