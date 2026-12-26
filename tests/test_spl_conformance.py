@@ -1,6 +1,6 @@
 """SPL 一致性测试 —— 逐条对照 SPL 语法标准.
 
-标准: https://moriafly.com/standards/spl.html (制定 2024-12-16, 修订 2026-09-19)
+标准: https://moriafly.com/standards/spl.html (制定 2024-12-16, 修订 2026-11-02)
 
 SPL (Salt Player Lyrics) 是 LRC 的超集, 也是目前唯一把"LRC 家族多年踩到的兼容
 性问题"写成条文的文档, 因此本库把它当作 LRC 语义的参照物. 这个模块把标准的每一条
@@ -205,6 +205,21 @@ class TestRepeatedLinesAndTranslations:
         assert _view(lyrics) == [(320220, None, "main", ("Hello", "こんにちは"))]
 
 
+class TestCompatibilityFields:
+    """标准 2026-11-02: 独立兼容性字段不参与歌词与翻译识别."""
+
+    def test_awlrc_field_does_not_break_translation(self) -> None:
+        lyrics = parse_lrc(
+            "[00:01.000]主歌词\n[awlrc:lrc:SGVsbG8=,awlrc:V29ybGQ=]\n翻译文本\n"
+        )
+        assert _view(lyrics) == [(1000, None, "主歌词", ("翻译文本",))]
+        assert lyrics.metadata["awlrc"].startswith("lrc:")
+
+    def test_timestamped_awlrc_is_still_a_lyric(self) -> None:
+        lyrics = parse_lrc("[05:20.22][awlrc:lrc:SGVsbG8=]\n")
+        assert _view(lyrics) == [(320220, None, "[awlrc:lrc:SGVsbG8=]", ())]
+
+
 # ---------------------------------------------------------------------------
 # 逐字歌词
 # ---------------------------------------------------------------------------
@@ -231,7 +246,7 @@ class TestByword:
         assert (lyrics[0].start, lyrics[0].end) == (320220, 324220)
 
     def test_delayed_first_word(self) -> None:
-        """标准 (2026-09-19 修订新增): ``[行标签]<首字标签>文本`` 实现"到达而未起唱"."""
+        """标准: ``[行标签]<首字标签>文本`` 实现"到达而未起唱"."""
         lyrics = parse_lrc("[05:20.22]<05:21.22>你好<05:23.22>椒盐音乐[05:24.22]\n")
         assert (lyrics[0].start, lyrics[0].end) == (320220, 324220)
         assert [(t.content, t.start, t.end) for t in lyrics[0].content] == [

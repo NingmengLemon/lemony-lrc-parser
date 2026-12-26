@@ -23,7 +23,7 @@ classifier 表达（`3.9` 到 `3.16`），新解释器一发布就往 CI 矩阵�
   的设计目的是让库能丢掉老解释器，不是声明测到哪一版；后者是 classifier 的
   职责。
 
-生态里的同类纯 Python 库也都不设上界。2026-11 抽查 PyPI 元数据：
+生态里的同类纯 Python 库也都不设上界。2026-12 抽查 PyPI 元数据：
 
 | 包 | `Requires-Python` |
 | --- | --- |
@@ -35,7 +35,7 @@ classifier 表达（`3.9` 到 `3.16`），新解释器一发布就往 CI 矩阵�
 | rich | `>=3.9.0` |
 | markdown-it-py | `>=3.10` |
 | platformdirs | `>=3.11` |
-| packaging | `>=3.9` |
+| packaging | `>=3.10` |
 | pluggy | `>=3.10` |
 
 ## 代价与兜底

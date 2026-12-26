@@ -12,6 +12,18 @@
 
 ## [Unreleased]
 
+### Docs
+
+- 顶层 README 收拢为概览、安装、快速开始和文档索引, 详细用法拆到
+  [`docs/guide/`](docs/guide/README.md), 文档示例测试同步改为
+  `tests/test_docs_examples.py` 并增加 README 示例执行与输出校验.
+- 整理用户指南与文档索引的表达并统一中文全角标点: 补全数据模型层级、文件读写、
+  从零构造、异常、CLI 输出与编码说明, 修正 `strict` 示例与 `[offset:]` 清理步骤,
+  并在 `pyproject.toml` 补上 `Documentation` 链接.
+- 复核 Python 3.15 正式版下的 `typing-extensions` 下限, 并更新版本支持文档的
+  PyPI 快照.
+- 同步 SPL 2026-11-02 修订, 记录独立兼容性字段并补 awlrc 用例.
+
 ## [0.6.0] — 2026-12-05
 
 破坏性版本: 移除 0.5.x 的弃用项, 这些接口不再产生 `DeprecationWarning`. 从
@@ -495,7 +507,7 @@
 按 [SPL 标准](https://moriafly.com/standards/spl.html)（Salt Player Lyrics，
 最近修订 2026-09-19）逐条对照之后的一轮语义修正。SPL 是目前唯一把 LRC 家族多年
 踩到的兼容性问题写成条文的文档；对照结果与 6 处有意偏离见
-[README「关于 SPL」](README.md#关于-spl) 与
+[解析页的「关于 SPL」](docs/guide/parsing.md#关于-spl) 与
 [`docs/research/spl.md`](docs/research/spl.md)，逐条用例在
 `tests/test_spl_conformance.py`。
 

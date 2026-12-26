@@ -24,7 +24,7 @@ key，所以库只做类型提示，不校验。
 | 本库 | 配对方括号中深度首次归零的那个 `]` 收尾；不平衡时整行按正文处理 |
 
 [AMLL 的格式文档](https://amll.dev/en/guides/lyric/formats) 对正文里的 `<` / `>`
-写明"转义没有官方标准，未匹配的一律当普通文本"，metadata 同理，所以不引入转义
+写明“转义没有官方标准，未匹配的一律当普通文本”，metadata 同理，所以不引入转义
 （[不计划](../design/not-planned.md)）。
 
 ## 同名 key 与容器形态
@@ -44,8 +44,9 @@ key，所以库只做类型提示，不校验。
 
 结论：
 
-1. 主 API 用有序 multimap，保留 dict 式读取，另加 `getlist()`、返回全部条目的
-   `items()`、`add` / `set`。与 werkzeug / httpx 的既有认知一致。
+1. 主 API 用有序 multimap，保留 dict 式读取；另加 `getlist()` 与无损的
+   `to_pairs()`，写入用 `add` / `set`。`items()` 守 Mapping 约定，每个 key 只返回
+   一条，避免把 `Metadata` 当普通 Mapping 消费的代码拿到重复 key。
 2. `list[tuple[str, str]]` 适合当序列化形态（无损、JSON 友好），即 `to_pairs()`，
    不适合当主 API。
 3. `dict` 保留为有损但方便的出口，即 `to_dict()`。
