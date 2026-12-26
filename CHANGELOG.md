@@ -12,6 +12,22 @@
 
 ## [Unreleased]
 
+## [0.7.0b1] — 2026-12-26
+
+0.7.0 的首个 beta 预发布版本 (公开 API 尚未冻结, 稳定前仍可能调整): 将核心容器
+从 `UserList` 迁移至 `Sequence`、移除空正文行尖括号方言并补齐
+`keep_empty_lines` 闭环, 同时支持带小时时间标签、`[#: ...]` 注释标签与显式
+`apply_metadata_offset()`, 并将 `models.py` 拆分为 `models/` 子包.
+
+### 从 0.6.x 迁移
+
+- `Lyrics` 与 `BasicLyricLine` 不再继承 `UserList`: `isinstance(x, UserList)` /
+  `isinstance(x, MutableSequence)` 为 `False`, 不再提供 `.data`、`.sort()` 与
+  `*` / `<` 运算符; 排序请用 `lyrics.sort_inplace()` / `lyrics.sorted()`.
+- `dumps()` 不再把空正文行写成尖括号方言 (`<00:01.000>`), 改为标准方括号
+  `[00:01.000]` 并记录 `empty-line-as-end-marker`; 默认解析会将其折叠为上一行
+  结束标记, 如需按空行读回请传 `ParseOptions(keep_empty_lines=True)`.
+
 ### Added
 
 - 解析、校验与序列化支持 `[#: ...]` 注释标签: `METATAG_KEY_REGEX` 允许单个 `#`
@@ -49,6 +65,14 @@
 - `models.py` 拆分为 `models/` 子包 (`options.py` / `line.py` / `lyrics.py`),
   `Lyrics.apply_delta()` 的校验与下溢检测下沉到 `offset.py`;
   `lemony_lrc_parser` 与 `lemony_lrc_parser.models` 的公开导入路径保持不变.
+
+### Fixed
+
+- `metadata["offset"]` 的整数校验与解析 (`validate_lyrics` /
+  `apply_metadata_offset`) 收紧为严格 ASCII 带符号整数, 不再接受 Python 下划线
+  写法 (`1_000`) 或全角数字 (`５００`).
+- `dump_with_report()` 仅在空正文行存在非空文本的参考行时才发出
+  `empty-line-references`, 避免与全空参考行跳过提示重复.
 
 ### Tooling
 
@@ -884,7 +908,8 @@
 
 - 项目初始版本: LRC 解析与序列化, 时间标签工具, tox 配置.
 
-[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.7.0b1...HEAD
+[0.7.0b1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.1...v0.7.0b1
 [0.6.1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.0...v0.5.1
