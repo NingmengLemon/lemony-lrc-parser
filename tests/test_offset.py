@@ -201,3 +201,97 @@ class TestLrcOffsetConvention:
 
         assert lyrics.apply_delta(500)[0].start == 5500
         assert lyrics.apply_delta(-500)[0].start == 4500
+
+
+class TestApplyMetadataOffset:
+    """``apply_metadata_offset``: 显式指定方向的 ``[offset:]`` 应用 helper."""
+
+    def test_positive_means_earlier_clears_metadata_by_default(self) -> None:
+        lyrics = Lyrics.loads("[offset: 500]\n[00:10.000]hello\n")
+
+        shifted = lyrics.apply_metadata_offset(positive_means="earlier")
+
+        assert shifted[0].start == 9500
+        assert "offset" not in shifted.metadata
+        # 原对象不受影响
+        assert lyrics[0].start == 10_000
+        assert lyrics.metadata["offset"] == "500"
+
+    def test_positive_means_later(self) -> None:
+        lyrics = Lyrics.loads("[offset: 500]\n[00:10.000]hello\n")
+
+        shifted = lyrics.apply_metadata_offset(positive_means="later")
+
+        assert shifted[0].start == 10_500
+        assert "offset" not in shifted.metadata
+
+    def test_negative_offset_value(self) -> None:
+        lyrics = Lyrics.loads("[offset: -500]\n[00:10.000]hello\n")
+
+        assert lyrics.apply_metadata_offset(positive_means="earlier")[0].start == 10_500
+        assert lyrics.apply_metadata_offset(positive_means="later")[0].start == 9500
+
+    def test_keep_metadata_when_clear_metadata_is_false(self) -> None:
+        lyrics = Lyrics.loads("[offset: 500]\n[00:10.000]hello\n")
+
+        shifted = lyrics.apply_metadata_offset(
+            positive_means="earlier", clear_metadata=False
+        )
+
+        assert shifted[0].start == 9500
+        assert shifted.metadata["offset"] == "500"
+
+    def test_missing_offset_returns_independent_copy(self) -> None:
+        lyrics = Lyrics.loads("[ti: Song]\n[00:10.000]hello\n")
+
+        shifted = lyrics.apply_metadata_offset(positive_means="earlier")
+
+        assert shifted is not lyrics
+        assert shifted == lyrics
+        shifted[0].start = 1000
+        assert lyrics[0].start == 10_000
+
+    def test_duplicate_offset_uses_last_and_clears_all(self) -> None:
+        lyrics = Lyrics.loads("[offset: 100]\n[offset: 500]\n[00:10.000]hello\n")
+
+        shifted = lyrics.apply_metadata_offset(positive_means="earlier")
+
+        assert shifted[0].start == 9500
+        assert shifted.metadata.getlist("offset") == []
+
+    def test_invalid_offset_raises_invalid_lyrics_error(self) -> None:
+        from lemony_lrc_parser.exceptions import InvalidLyricsError
+
+        lyrics = Lyrics.loads("[offset: abc]\n[00:10.000]hello\n")
+
+        with pytest.raises(InvalidLyricsError, match="metadata.offset"):
+            lyrics.apply_metadata_offset(positive_means="earlier")
+
+    def test_underflow_raises_timestamp_underflow_error(self) -> None:
+        lyrics = Lyrics.loads("[offset: 5000]\n[00:01.000]hello\n")
+
+        with pytest.raises(TimestampUnderflowError):
+            lyrics.apply_metadata_offset(positive_means="earlier")
+
+    def test_requires_explicit_valid_positive_means(self) -> None:
+        from lemony_lrc_parser.exceptions import ProgrammingError
+
+        lyrics = Lyrics.loads("[offset: 500]\n[00:10.000]hello\n")
+
+        with pytest.raises(TypeError):
+            lyrics.apply_metadata_offset()  # ty: ignore[missing-argument]
+        with pytest.raises(ProgrammingError, match="positive_means"):
+            lyrics.apply_metadata_offset(positive_means="forward")  # ty: ignore[invalid-argument-type]
+        with pytest.raises(ProgrammingError, match="clear_metadata"):
+            lyrics.apply_metadata_offset(
+                positive_means="earlier",
+                clear_metadata="yes",  # ty: ignore[invalid-argument-type]
+            )
+
+    def test_top_level_export(self) -> None:
+        import lemony_lrc_parser as llp
+
+        lyrics = llp.loads("[offset: 500]\n[00:10.000]hello\n")
+        shifted = llp.apply_metadata_offset(lyrics, positive_means="earlier")
+        assert shifted[0].start == 9500
+        assert "offset" not in shifted.metadata

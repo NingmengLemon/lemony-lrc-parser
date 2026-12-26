@@ -14,6 +14,10 @@
 
 ### Added
 
+- `Lyrics.apply_metadata_offset(*, positive_means, clear_metadata=True)` 与顶层
+  `apply_metadata_offset()` (以及类型别名 `OffsetPositiveMeans`): 显式把
+  `metadata["offset"]` 固化进时间戳; 强制通过 `positive_means="earlier" | "later"`
+  指明正值方向 (无默认值), 默认应用后删除 `offset` 标签, 避免播放器重复偏移.
 - 解析端与 `parse_timetag()` 支持带小数点的四段带小时时间标签 (`[hh:mm:ss.fff]` /
   `<hh:mm:ss.fff>`, 小时 1-2 位、小数 1-6 位), 写出时规范化为 `[mm:ss.fff]`;
   无小数点的 `[01:02:03]` 继续按 `[mm:ss:cc]` 解析, 避免与既有曲库冲突.

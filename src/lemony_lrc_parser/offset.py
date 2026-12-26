@@ -7,15 +7,81 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Literal
 
+from .exceptions import InvalidLyricsError, ProgrammingError
 from .models import BasicLyricLine, Lyrics
 
+#: ``[offset:]`` 正值的方向语义:
+#:
+#: * ``"earlier"``: 社区文档与主流实现口径, ``[offset: +500]`` 表示歌词整体提前 500ms
+#:   (时间戳 ``-= 500``).
+#: * ``"later"``: 反向口径, ``[offset: +500]`` 表示歌词整体延后 500ms
+#:   (时间戳 ``+= 500``).
+OffsetPositiveMeans = Literal["earlier", "later"]
+
 __all__ = [
+    "OffsetPositiveMeans",
     "apply_delta",
+    "apply_metadata_offset",
     "iter_all_timestamps",
     "max_timestamp",
     "min_timestamp",
 ]
+
+
+def apply_metadata_offset(
+    lyrics: Lyrics,
+    *,
+    positive_means: OffsetPositiveMeans,
+    clear_metadata: bool = True,
+) -> Lyrics:
+    """读取 ``lyrics.metadata["offset"]`` 并将其固化到时间戳中, 返回新对象.
+
+    LRC 没有统一的 ``[offset:]`` 符号标准, 因此要求调用方通过 ``positive_means``
+    显式声明正值的含义, 不设默认值.
+
+    Args:
+        lyrics: 源歌词对象 (不会被修改).
+        positive_means: ``"earlier"`` 表示正值让歌词提前 (时间戳减 offset, 社区
+            主流口径); ``"later"`` 表示正值让歌词延后 (时间戳加 offset).
+        clear_metadata: 为 ``True`` (默认) 时从返回副本的 ``metadata`` 中删除
+            ``offset``, 避免写回后被播放器重复应用.
+
+    Returns:
+        应用偏移后的新 :class:`Lyrics`; 原歌词不含 ``offset`` 时直接返回深拷贝.
+
+    Raises:
+        ProgrammingError: ``positive_means`` 不是 ``"earlier"`` 或 ``"later"``,
+            或 ``clear_metadata`` 不是 ``bool``.
+        InvalidLyricsError: ``metadata["offset"]`` 无法解析为整数.
+        TimestampUnderflowError: 偏移后存在负时间戳.
+    """
+    if positive_means not in ("earlier", "later"):
+        raise ProgrammingError(
+            f"positive_means must be 'earlier' or 'later', got {positive_means!r}"
+        )
+    if not isinstance(clear_metadata, bool):
+        raise ProgrammingError(
+            f"clear_metadata must be a bool, got {type(clear_metadata).__name__}"
+        )
+
+    raw_offset = lyrics.metadata.get("offset")
+    if raw_offset is None:
+        return lyrics.copy()
+
+    try:
+        offset_ms = int(raw_offset)
+    except ValueError as exc:
+        raise InvalidLyricsError(
+            f"Invalid metadata.offset value: {raw_offset!r}"
+        ) from exc
+
+    delta = -offset_ms if positive_means == "earlier" else offset_ms
+    shifted = lyrics.apply_delta(delta)
+    if clear_metadata:
+        del shifted.metadata["offset"]
+    return shifted
 
 
 def max_timestamp(lyrics: Lyrics) -> int | None:

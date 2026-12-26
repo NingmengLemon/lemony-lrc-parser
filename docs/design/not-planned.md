@@ -26,7 +26,8 @@ LRC 家族没有任何规范或社区实现定义过转义语法。AMLL 的格�
 ## `apply_delta` 自动清理或应用 `[offset:]`
 
 显式优于隐式。LRC 的 `offset` 与 `apply_delta` 符号相反，自动处理极易搞错方向；
-也有播放器完全忽略 offset。显式 helper 见 roadmap META-1。
+也有播放器完全忽略 offset。需要把 `[offset:]` 固化进时间戳时，使用要求显式指明
+方向的 `Lyrics.apply_metadata_offset(positive_means=...)`。
 
 ## 异步 I/O
 

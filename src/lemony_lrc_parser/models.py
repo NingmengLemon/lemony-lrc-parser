@@ -34,6 +34,7 @@ from .style import LineEnding
 
 if TYPE_CHECKING:
     from .merge import MergeOptions, MergeReport
+    from .offset import OffsetPositiveMeans
     from .validation import ValidationIssue, ValidationOptions
 
 __all__ = [
@@ -1092,6 +1093,39 @@ class Lyrics(Sequence[LyricLine]):
         result = self.copy()
         apply_delta(result, ms)
         return result
+
+    def apply_metadata_offset(
+        self,
+        *,
+        positive_means: OffsetPositiveMeans,
+        clear_metadata: bool = True,
+    ) -> Lyrics:
+        """读取 ``metadata["offset"]`` 并应用到时间戳, 返回新对象.
+
+        必须通过 ``positive_means`` 显式指定正值方向 (``"earlier"`` 为社区主流
+        口径, 正值让歌词提前; ``"later"`` 为正值让歌词延后). 详见
+        :func:`~.offset.apply_metadata_offset`.
+
+        Args:
+            positive_means: ``[offset: +N]`` 的方向语义, 无默认值.
+            clear_metadata: 应用后是否删除返回副本中的 ``offset`` 元数据,
+                默认 ``True``, 避免播放器再次偏移.
+
+        Returns:
+            应用偏移后的新 :class:`Lyrics`; 原歌词不含 ``offset`` 时返回深拷贝.
+
+        Raises:
+            ProgrammingError: 参数非法.
+            InvalidLyricsError: ``metadata["offset"]`` 不是合法整数.
+            TimestampUnderflowError: 偏移后会导致某个时间戳变为负数.
+        """
+        from .offset import apply_metadata_offset as apply_metadata_offset_fn
+
+        return apply_metadata_offset_fn(
+            self,
+            positive_means=positive_means,
+            clear_metadata=clear_metadata,
+        )
 
     def __lshift__(self, ms: int) -> Lyrics:
         """左移运算符: ``lyrics << ms`` 等价于 ``lyrics.apply_delta(-ms)``.
