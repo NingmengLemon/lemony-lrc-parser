@@ -12,6 +12,11 @@
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-26
+
+补丁版本: 修复库日志默认行为、字幕 BOM 解析与若干参数校验细节, 并完成 0.6.x
+用户指南拆分与文档整修.
+
 ### Fixed
 
 - 包入口 `__init__.py` 为 `lemony_lrc_parser` 根 logger 挂载 `logging.NullHandler()`,
@@ -34,7 +39,8 @@
   并在 `pyproject.toml` 补上 `Documentation` 链接.
 - 复核 Python 3.15 正式版下的 `typing-extensions` 下限, 并更新版本支持文档的
   PyPI 快照.
-- 同步 SPL 2026-11-02 修订, 记录独立兼容性字段并补 awlrc 用例.
+- 同步 SPL 2026-11-02 修订, 记录独立兼容性字段并补 awlrc 用例;
+  `docs/research/timetags.md` 补充 `[hh:mm:ss]` 与无歧义 `[hh:mm:ss.fff]` 的区分.
 
 ## [0.6.0] — 2026-12-05
 
@@ -834,7 +840,8 @@
 
 - 项目初始版本: LRC 解析与序列化, 时间标签工具, tox 配置.
 
-[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.4.1...v0.5.0
