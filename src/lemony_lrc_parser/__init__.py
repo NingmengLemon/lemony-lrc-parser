@@ -30,6 +30,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TextIO
 
 from .exceptions import (
@@ -168,3 +169,9 @@ def dump(
     等价于 :meth:`Lyrics.dump`
     """
     lyrics.dump(fp, options=options)
+
+
+# 遵循 Python logging 库规范: 挂上 NullHandler, 避免消费方未配置 logging 时
+# 库的 warning 经 logging.lastResort 直接打印到 stderr; 应用侧自行配置的
+# handler (及测试的 caplog) 不受影响.
+logging.getLogger(__name__).addHandler(logging.NullHandler())

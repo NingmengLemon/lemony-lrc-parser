@@ -12,6 +12,18 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 包入口 `__init__.py` 为 `lemony_lrc_parser` 根 logger 挂载 `logging.NullHandler()`,
+  消费方未配置 logging 时不再经 `logging.lastResort` 向 stderr 输出裸 warning;
+  `cli.py` 随之移除临时的 `_quiet_library_logs()`.
+- `parse_srt()` / `parse_webvtt()` 去除前导 UTF-8 BOM (`\ufeff`), 避免带 BOM 且首行
+  即时间轴的字幕漏掉首条 cue.
+- `merge()` / `combine()` 传入混杂非 `LyricLine` 元素的可迭代对象时立即抛 `TypeError`,
+  不再静默丢弃非法元素.
+- `Lyrics.apply_delta()` 与 `<<` / `>>` 拒绝 `bool` 与非整数入参 (`apply_delta` 抛
+  `ProgrammingError`, 运算符返回 `NotImplemented` 触发 `TypeError`).
+
 ### Docs
 
 - 顶层 README 收拢为概览、安装、快速开始和文档索引, 详细用法拆到

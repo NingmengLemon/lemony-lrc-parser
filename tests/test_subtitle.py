@@ -200,6 +200,13 @@ class TestParseSrt:
         assert lyrics[0].text == "early"
         assert lyrics[1].text == "late"
 
+    def test_strips_leading_utf8_bom(self) -> None:
+        srt_bare_timing = "\ufeff00:00:01,000 --> 00:00:02,000\nHello BOM\n"
+        lyrics = parse_srt(srt_bare_timing)
+        assert len(lyrics) == 1
+        assert lyrics[0].start == 1000
+        assert lyrics[0].text == "Hello BOM"
+
 
 class TestParseWebVtt:
     """测试 WebVTT → LRC."""
@@ -240,6 +247,23 @@ class TestParseWebVtt:
         lyrics = parse_webvtt(vtt)
         assert len(lyrics) == 1
         assert lyrics[0].end == 2000
+
+    def test_strips_leading_utf8_bom(self) -> None:
+        # 首块是带说明的 WEBVTT 头 (含 -->), 若未去 BOM 会逃过头识别而被误解析为 cue
+        vtt_header = (
+            "\ufeffWEBVTT\n00:00:00.000 --> 00:00:00.500\n\n"
+            "00:00:01.000 --> 00:00:02.000\nHello VTT BOM\n"
+        )
+        lyrics = parse_webvtt(vtt_header)
+        assert len(lyrics) == 1
+        assert lyrics[0].start == 1000
+        assert lyrics[0].text == "Hello VTT BOM"
+
+        # 首行直接是带 BOM 的 VTT 时间轴
+        vtt_bare = "\ufeff00:00:01.000 --> 00:00:02.000\nBare VTT BOM\n"
+        lyrics_bare = parse_webvtt(vtt_bare)
+        assert len(lyrics_bare) == 1
+        assert lyrics_bare[0].text == "Bare VTT BOM"
 
 
 class TestRoundtrip:

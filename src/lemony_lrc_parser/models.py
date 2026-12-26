@@ -706,9 +706,7 @@ class Lyrics(UserList[LyricLine]):
 
         Raises:
             TypeError: ``other`` 不是 :class:`Lyrics` 或 ``LyricLine``
-                可迭代对象, 或非空却没有产出任何 :class:`LyricLine`
-                (例如传入了 ``dict`` / ``bytes`` 这类"可迭代但元素类型不对"
-                的对象, 此前会被静默当成空集) .
+                可迭代对象, 或其中混有非 :class:`LyricLine` 元素.
         """
         from .merge import MergeOptions, merge_inplace
 
@@ -728,10 +726,9 @@ class Lyrics(UserList[LyricLine]):
 
         Args:
             other: 要合并进来的另一份 :class:`Lyrics` 或
-                :class:`LyricLine` 可迭代对象. 单个 ``LyricLine`` 与 ``str``
-                会被拒绝 (前者本身可迭代出词元, 会被静默当作空集); 非空却
-                一条 :class:`LyricLine` 都没有的可迭代对象 (如 ``dict`` /
-                ``bytes``) 同样会被拒绝.
+                :class:`LyricLine` 可迭代对象. 单个 ``LyricLine``、``str`` 以及
+                含非 :class:`LyricLine` 元素的可迭代对象 (如 ``dict`` /
+                ``bytes`` 或混杂列表) 都会被拒绝.
             other_as_refline_only: 若为 ``True`` (默认) , ``other`` 中在
                 ``self`` 里找不到对应时间点的行会被丢弃; 若为 ``False``,
                 这些行会被保留为新行.
@@ -951,9 +948,13 @@ class Lyrics(UserList[LyricLine]):
             应用了偏移后的新 :class:`Lyrics` 对象.
 
         Raises:
+            ProgrammingError: ``ms`` 不是整数 (含 ``bool``).
             TimestampUnderflowError: 偏移后会导致某个时间戳变为负数.
         """
         from .offset import apply_delta, iter_all_timestamps
+
+        if isinstance(ms, bool) or not isinstance(ms, int):
+            raise ProgrammingError(f"delta must be an int, got {type(ms).__name__}")
 
         if ms == 0:
             return self.copy()
@@ -977,7 +978,7 @@ class Lyrics(UserList[LyricLine]):
 
         语义: 正数 → 歌词提前出现.
         """
-        if not isinstance(ms, int):
+        if isinstance(ms, bool) or not isinstance(ms, int):
             return NotImplemented
         return self.apply_delta(-ms)
 
@@ -986,7 +987,7 @@ class Lyrics(UserList[LyricLine]):
 
         语义: 正数 → 歌词延后出现.
         """
-        if not isinstance(ms, int):
+        if isinstance(ms, bool) or not isinstance(ms, int):
             return NotImplemented
         return self.apply_delta(ms)
 

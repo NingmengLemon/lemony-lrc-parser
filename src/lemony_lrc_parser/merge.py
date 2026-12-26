@@ -214,12 +214,17 @@ def _coerce_other(other: Lyrics | Iterable[LyricLine]) -> list[LyricLine]:
         raise TypeError("expected Lyrics or an iterable of LyricLine, not str")
     if not isinstance(other, Iterable):
         raise TypeError("Lyrics or Iterable[LyricLine] is expected")
-    raw_items = list(other)
-    other_lines = [item for item in raw_items if isinstance(item, LyricLine)]
-    if raw_items and not other_lines:
-        kinds = sorted({type(item).__name__ for item in raw_items})
+    other_lines: list[LyricLine] = []
+    invalid: list[object] = []
+    for item in other:
+        if isinstance(item, LyricLine):
+            other_lines.append(item)
+        else:
+            invalid.append(item)
+    if invalid:
+        types = sorted({type(item).__name__ for item in invalid})
         raise TypeError(
             "expected an iterable of LyricLine; "
-            f"got {len(raw_items)} item(s) of type {kinds}"
+            f"got {len(invalid)} item(s) of type {types}"
         )
     return other_lines
