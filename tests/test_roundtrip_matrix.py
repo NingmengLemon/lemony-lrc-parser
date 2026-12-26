@@ -83,7 +83,7 @@ DEGENERATE_CORPUS: list[str] = [
     "[00:10.000] <00:05.000>\n",
     # 行尾标签与行首标签相同 → 零长度行, end 归一化为 None
     "[00:01.000]text[00:01.000]\n",
-    # 空正文 + 显式区间: dumps 出 ``[start][end]``, 重新解析会变成两个占位行
+    # 历史尖括号空行: dumps 按标准方括号 [start] 写出并在默认解析下一轮收敛
     "<00:01.000><00:02.000>\n",
     # 秒数 >= 60 (宽松解析 + warning)
     "[00:99.000]x\n",
@@ -177,8 +177,18 @@ def test_well_formed_corpus_metadata_roundtrips(doc: str) -> None:
         ParseOptions(line_filter="Hello"),
         ParseOptions(line_filter=""),
         ParseOptions(fill_implicit_line_end=True, line_filter="World|你好"),
+        ParseOptions(keep_empty_lines=True),
+        ParseOptions(keep_empty_lines=True, fill_implicit_line_end=True),
     ],
-    ids=["default", "fill_end", "filter-str", "filter-empty", "fill+filter"],
+    ids=[
+        "default",
+        "fill_end",
+        "filter-str",
+        "filter-empty",
+        "fill+filter",
+        "keep-empty",
+        "keep-empty+fill",
+    ],
 )
 @pytest.mark.parametrize("doc", WELL_FORMED_CORPUS, ids=_ids(WELL_FORMED_CORPUS))
 def test_options_do_not_break_invariants(doc: str, options: ParseOptions) -> None:
@@ -229,28 +239,48 @@ def test_subtitle_export_keeps_cue_count(doc: str) -> None:
 class TestKnownLossyBehaviors:
     """把"已知有损"写成显式规格, 避免它们悄悄扩散成默认行为."""
 
-    def test_empty_text_line_is_written_with_angle_tags(
+    def test_empty_text_line_is_written_with_bracket_tag(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """空正文行用尖括号写出, 重新解析仍是同一条空正文行.
+        """空正文行按标准方括号 [start] 写出 (不自造尖括号方言) 并记 warning.
 
-        LRC/SPL 里方括号的"时间戳后没有文本"是纯结束标记, 无法表达一条空歌词行;
-        尖括号写法是 Enhanced LRC 的扩展, 也是空 SRT cue 的形状. 换成方括号会
-        静默改掉上一行的时间范围, 因此这里固定住尖括号写法.
+        默认模式下重新解析会折叠为上一行的结束标记并一轮收敛; 开启
+        ``ParseOptions(keep_empty_lines=True)`` 时则按空正文行无损往返.
         """
-        lyrics = Lyrics.loads("<00:01.000><00:02.000>")
-        assert [(line.start, line.end, line.text) for line in lyrics] == [
-            (1000, 2000, "")
-        ]
+        from lemony_lrc_parser import BasicLyricLine, LyricLine, LyricToken
 
-        dumped = lyrics.dumps(options=DUMPS_OPTS)
-        assert dumped == "<00:01.000><00:02.000>\n"
+        lyrics = Lyrics(
+            [
+                LyricLine(1000, None, BasicLyricLine([LyricToken("hello")])),
+                LyricLine(2000, 2500, BasicLyricLine([LyricToken("")])),
+                LyricLine(3000, None, BasicLyricLine([LyricToken("world")])),
+            ]
+        )
 
-        reparsed = Lyrics.loads(dumped)
-        assert [(line.start, line.end, line.text) for line in reparsed] == [
-            (1000, 2000, "")
+        with caplog.at_level(logging.WARNING, logger="lemony_lrc_parser"):
+            dumped = lyrics.dumps(options=DUMPS_OPTS)
+        assert dumped == "[00:01.000]hello\n\n[00:02.000]\n\n[00:03.000]world\n"
+        assert "standard bracket tag" in caplog.text
+
+        # 默认模式: 折叠成上一行 end, 一轮收敛
+        reparsed_default = Lyrics.loads(dumped)
+        assert [(line.start, line.end, line.text) for line in reparsed_default] == [
+            (1000, 2000, "hello"),
+            (3000, None, "world"),
         ]
-        assert caplog.text == ""
+        d2 = reparsed_default.dumps(options=DUMPS_OPTS)
+        assert Lyrics.loads(d2).dumps(options=DUMPS_OPTS) == d2
+
+        # keep_empty_lines=True: 完整保留空行且写出完全相同
+        reparsed_keep = Lyrics.loads(
+            dumped, options=ParseOptions(keep_empty_lines=True)
+        )
+        assert [(line.start, line.end, line.text) for line in reparsed_keep] == [
+            (1000, None, "hello"),
+            (2000, None, ""),
+            (3000, None, "world"),
+        ]
+        assert reparsed_keep.dumps(options=DUMPS_OPTS) == dumped
 
     def test_bracket_empty_line_becomes_an_end_marker(self) -> None:
         """方括号写法的空行是上一行的结束标记, 不产生新行 (SPL)."""

@@ -116,33 +116,37 @@ class _Writer:
 
             line_start = line.start
 
-            # 空正文行: LRC/SPL 里"时间戳后没有文本内容"就是纯结束标记, 方括号写法
-            # 无法表达一条空歌词行. 本库沿用 Enhanced LRC 的尖括号写法 (这也是空
-            # SRT cue 互转时的形状): 解析端把行首的尖括号标签当行标签, 于是 dumps
-            # → loads 仍是不动点. 若改用方括号写出 "[start][end]", 重新解析会把它
-            # 当成上一行的结束标记, 静默改掉上一行的时间范围.
-            # 它的参考行照常以 "[start]译文" 写在后面; 但空 cue 不当宿主, 读回时
-            # 第一条参考行会成为这一行的正文, 所以记一条有损事件.
+            # 空正文行: 按标准 LRC 的方括号行标签 "[start]" 写出 (不自造尖括号
+            # 方言). LRC 无法表达空行的区间 end 或逐字时间, 这些信息一并省略.
+            # 默认解析 (keep_empty_lines=False) 会把 "[start]" 折叠为上一行的
+            # 结束标记; 需要按空行读回请用 ParseOptions(keep_empty_lines=True).
             if not line.text:
-                if line.reference_lines:
+                has_extra_timing = line.end is not None or any(
+                    (tok.start is not None and tok.start != line_start)
+                    or tok.end is not None
+                    for tok in line.content
+                )
+                extra = (
+                    " (its end/byword timing is omitted)" if has_extra_timing else ""
+                )
+                self._emit(
+                    "empty-line-as-end-marker",
+                    f"Empty-text line at {line_start}ms is written as a standard "
+                    f"bracket tag{extra}; default parsing reads it as an end marker "
+                    f"(use ParseOptions(keep_empty_lines=True) to preserve it as an "
+                    f"empty line)",
+                    logging.WARNING,
+                )
+                if any(ref.text for ref in line.reference_lines):
                     self._emit(
                         "empty-line-references",
                         f"Line at {line_start}ms has no text but has "
-                        f"{len(line.reference_lines)} reference line(s); on "
-                        f"re-parsing the first one becomes this line's text",
+                        f"{sum(bool(ref.text) for ref in line.reference_lines)} "
+                        f"reference line(s); on re-parsing the first one becomes "
+                        f"this line's text",
                         logging.WARNING,
                     )
-                self._write_line_tag(line_start, use_angle=True)
-                buffer.write(
-                    self._format_line(
-                        line.content,
-                        line_start=line_start,
-                        line_end=line.end,
-                        use_bracket=False,
-                    )
-                )
-                if line.end is not None:
-                    self._write_line_tag(line.end, use_angle=True)
+                self._write_line_tag(line_start)
             else:
                 self._write_line_tag(line_start)
                 buffer.write(
@@ -170,13 +174,13 @@ class _Writer:
             text = _BARE_LF.sub("\r\n", text)
         return text
 
-    def _write_line_tag(self, ms: int, *, use_angle: bool = False) -> None:
-        """写一个行首/行尾时间标签."""
+    def _write_line_tag(self, ms: int) -> None:
+        """写一个行首/行尾方括号时间标签."""
         self.buffer.write(
             format_timetag(
                 ms,
                 tail_digits=self.options.line_tag_decimal_length,
-                use_angle_bracket=use_angle,
+                use_angle_bracket=False,
             )
         )
 

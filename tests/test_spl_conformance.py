@@ -330,16 +330,13 @@ class TestDocumentedDeviations:
         """
         assert _view(parse_lrc("[00:01.000]  \n")) == [(1000, None, "  ", ())]
 
-    def test_angle_only_empty_line_is_kept(self) -> None:
-        """整行只有尖括号标签时保留为一条空正文行 (承载空 SRT cue).
-
-        标准里的尖括号是逐字标记, 空正文行在 SPL 里并不存在; 但 LRC 家族需要一个
-        能无歧义表达"空 cue"的写法, 本库沿用 Enhanced LRC 的行首尖括号形式, 并且
-        ``dumps`` 也用同一形式写回 (用方括号写会被读成上一行的结束标记).
-        """
+    def test_angle_only_empty_line_is_parsed_leniently_and_dumped_as_bracket(
+        self,
+    ) -> None:
+        """历史尖括号空行仍可宽松读入, 但 dumps() 写出标准方括号 [start] 不自造方言."""
         lyrics = parse_lrc("<00:01.000><00:02.000>\n")
         assert _view(lyrics) == [(1000, 2000, "", ())]
-        assert lyrics.dumps(options=DUMPS_OPTS) == "<00:01.000><00:02.000>\n"
+        assert lyrics.dumps(options=DUMPS_OPTS) == "[00:01.000]\n"
 
     def test_text_less_reference_line_is_not_written(self) -> None:
         """没有正文的参考行无法在 LRC 里表达 → 不写出 (有 debug 日志).

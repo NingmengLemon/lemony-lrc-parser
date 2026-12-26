@@ -111,11 +111,16 @@ class ParseOptions:
             metadata key 与 ``offset`` 的问题也不走这里 —— 它们不影响解析结果,
             归 :meth:`Lyrics.validate`. 默认 ``False``: 真实世界的 LRC 很野,
             默认宽松才兼容.
+        keep_empty_lines: 是否将方括号空正文行 (如 ``[00:20.82]``) 保留为空歌词行.
+            默认 ``False``, 按 SPL 读作上一行的纯结束标记; 设为 ``True`` 时保留为
+            空正文 ``LyricLine`` (不写上一行的 ``end``, 也不当参考行锚点或同时间戳
+            歌词的宿主).
     """
 
     fill_implicit_line_end: bool = False
     line_filter: str | re.Pattern[str] | None = None
     strict: bool = False
+    keep_empty_lines: bool = False
 
     def __post_init__(self) -> None:
         """把字符串形式的 ``line_filter`` 统一编译为正则."""

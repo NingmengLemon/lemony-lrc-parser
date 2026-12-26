@@ -14,6 +14,11 @@
 
 ### Added
 
+- `ParseOptions(keep_empty_lines=True)`: 可选把方括号空正文行 (`[00:20.82]`)
+  保留为空的 `LyricLine` (不修改上一行的 `end`, 仍不当参考行锚点或同时间戳歌词的
+  宿主), 与标准 `[start]` 写出形成无方言闭环.
+- 序列化事件 `empty-line-as-end-marker` (进 `LOSSY_DUMP_CODES`): 空正文行按标准
+  方括号 `[start]` 写出时记录该事件 (含省略 `end`/逐字时间的提示).
 - `Lyrics.apply_metadata_offset(*, positive_means, clear_metadata=True)` 与顶层
   `apply_metadata_offset()` (以及类型别名 `OffsetPositiveMeans`): 显式把
   `metadata["offset"]` 固化进时间戳; 强制通过 `positive_means="earlier" | "later"`
@@ -24,6 +29,10 @@
 
 ### Changed
 
+- **破坏性**: `dumps()` 写出空正文行时不再自造尖括号方言 (`<start>` /
+  `<start><end>`), 改为写出标准方括号 `[start]` (省略空行自身的 `end` 或逐字
+  时间) 并发出 `empty-line-as-end-marker` 告警. 默认解析下它折叠成上一行结束标记,
+  需要读回空行请传 `ParseOptions(keep_empty_lines=True)`.
 - **破坏性**: `Lyrics` 与 `BasicLyricLine` 不再继承 `collections.UserList`,
   改为实现 `collections.abc.Sequence` 并提供显式变更方法 (`append` / `extend` /
   `insert` / `pop` / `remove` / `clear` 及下标赋值与删除, 均校验元素类型):

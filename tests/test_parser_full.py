@@ -531,7 +531,9 @@ class TestParseLrcEmptyLines:
 class TestEmptyCueIsNeverAnAnchor:
     """尖括号写的空 cue (``<00:02.000>``) 保留为空正文行, 但不参与翻译识别.
 
-    方括号的空正文行是结束标记, 本来就不进行池; 尖括号的空 cue 进行池, 所以它
+    默认模式下 (keep_empty_lines=False) 方括号空正文行是结束标记, 不进行池;
+    尖括号空 cue 与 keep_empty_lines=True 下的方括号空行会进行池, 因此这里
+    固定住它们绝不充当参考行锚点或同时间戳宿主.
     得单独守住三条: 不当无标签行的锚点、不当同时间戳歌词的宿主、不当别人的参考行.
     """
 
@@ -1023,3 +1025,92 @@ class TestLrcParserObject:
             parser.parse_raw_line(7, "[00:01.000]x")
         assert exc_info.value.line_no == 7
         assert exc_info.value.raw_line == "[00:01.000]x"
+
+
+class TestKeepEmptyLines:
+    """``ParseOptions(keep_empty_lines=True)``: 保留方括号空正文行的 opt-out 行为."""
+
+    def test_preserves_empty_lines_without_mutating_previous_end(self) -> None:
+        from lemony_lrc_parser import parse_with_report
+
+        lrc = "[00:01.000]first\n[00:02.000]\n[00:03.000]second\n"
+        lyrics, report = parse_with_report(
+            lrc, options=ParseOptions(keep_empty_lines=True)
+        )
+        assert [(line.start, line.end, line.text) for line in lyrics] == [
+            (1000, None, "first"),
+            (2000, None, ""),
+            (3000, None, "second"),
+        ]
+        assert not report
+        assert report.end_markers_applied == 0
+
+    def test_fill_implicit_line_end_uses_empty_line_start(self) -> None:
+        lrc = "[00:01.000]first\n[00:02.000]\n[00:03.000]second\n"
+        lyrics = parse_lrc(
+            lrc,
+            options=ParseOptions(keep_empty_lines=True, fill_implicit_line_end=True),
+        )
+        assert [(line.start, line.end, line.text) for line in lyrics] == [
+            (1000, 2000, "first"),
+            (2000, 3000, ""),
+            (3000, None, "second"),
+        ]
+
+    def test_empty_line_never_hosts_same_timestamp_lyric_or_anchors_translation(
+        self,
+    ) -> None:
+        """即使保留空行, 同时间戳真实歌词仍取代空行, 无标签翻译也挂到上一句真实歌词."""
+        lrc = (
+            "[00:01.000]first\n"
+            "[00:02.000]\n"
+            "translation of first\n"
+            "[00:05.000]\n"
+            "[00:05.000]real lyric\n"
+            "[00:05.000]\n"
+            "[00:05.000]translation of real\n"
+        )
+        lyrics = parse_lrc(lrc, options=ParseOptions(keep_empty_lines=True))
+        assert [
+            (line.start, line.text, [ref.text for ref in line.reference_lines])
+            for line in lyrics
+        ] == [
+            (1000, "first", ["translation of first"]),
+            (2000, "", []),
+            (5000, "real lyric", ["translation of real"]),
+        ]
+
+    def test_consecutive_and_duplicate_empty_lines(self) -> None:
+        from lemony_lrc_parser import parse_with_report
+
+        lrc = "[00:00.000]\n[00:01.000]a\n[00:02.000]\n[00:02.000]\n[00:04.000]\n"
+        lyrics, report = parse_with_report(
+            lrc, options=ParseOptions(keep_empty_lines=True)
+        )
+        assert [(line.start, line.text) for line in lyrics] == [
+            (0, ""),
+            (1000, "a"),
+            (2000, ""),
+            (4000, ""),
+        ]
+        assert not report
+
+    def test_roundtrips_losslessly_with_standard_bracket_dumps(self) -> None:
+        lrc = "[00:01.000]first\n\n[00:02.000]\n\n[00:03.000]second\n"
+        lyrics = parse_lrc(lrc, options=ParseOptions(keep_empty_lines=True))
+        dumped = lyrics.dumps()
+        assert dumped == lrc
+        reparsed = parse_lrc(dumped, options=ParseOptions(keep_empty_lines=True))
+        assert reparsed == lyrics
+
+    def test_multi_tag_empty_line_and_line_filter(self) -> None:
+        lrc = "[00:01.000]drop me\n[00:02.000][00:04.000]\n[00:05.000]keep\n"
+        lyrics = parse_lrc(
+            lrc,
+            options=ParseOptions(keep_empty_lines=True, line_filter="drop"),
+        )
+        assert [(line.start, line.text) for line in lyrics] == [
+            (2000, ""),
+            (4000, ""),
+            (5000, "keep"),
+        ]

@@ -74,7 +74,8 @@ with path.open("w", encoding="utf-8", newline="") as fp:
 | 同上，但后面还有逐字标签或行尾标签 | `[00:01.000][00:01.500]hello[00:03.000]` | 仍是一行，行首多一个空文本词元 `''@1000..1500`（debug） | `bracket-first-tag-adds-token` |
 | 逐字标记落在行时间范围之外 | 省略该标记（warning） | 该时间点消失 | `byword-out-of-range-omitted` |
 | 无正文的参考行 | 跳过不写（debug） | 该参考行消失 | `textless-reference-skipped` |
-| 空正文行带参考行 | 空 cue 加同时间戳歌词行（warning） | 第一条参考行升为正文 | `empty-line-references` |
+| 空正文行 | 标准方括号 `[start]`（省略 `end`/逐字时间，warning） | 默认模式折叠为上一行结束标记；`keep_empty_lines=True` 读回为空行 | `empty-line-as-end-marker` |
+| 空正文行带参考行 | `[start]` 加同时间戳歌词行（warning） | 第一条参考行取代空行成为正文 | `empty-line-references` |
 | metadata 的 key 或 value 无法往返 | 照常写出（warning） | 见 [元数据语法](metadata.md#元数据语法) | `metadata-*` |
 
 在方括号模式下，`[行首][首字]正文` 与重复行简写长得一模一样。解析器靠“正文里还有
@@ -111,7 +112,8 @@ report.lossy  # 重新解析读不回原数据的那些, 这里只有 lyrics[1]
 ```
 
 全部事件代码包括：`bracket-first-tag-splits-line`、`bracket-first-tag-adds-token`、
-`byword-out-of-range-omitted`、`textless-reference-skipped`、`empty-line-references`、
+`byword-out-of-range-omitted`、`textless-reference-skipped`、
+`empty-line-as-end-marker`、`empty-line-references`、
 `metadata-key-unparsable`、`metadata-value-unbalanced`、`metadata-value-newline`。
 能无损写出的歌词报告为空；`report.lossy` 包含除 `bracket-first-tag-adds-token`
 以外的全部事件。

@@ -2,7 +2,7 @@
 
 ## 解析选项
 
-通过 `ParseOptions` 可以控制行尾填充、正则过滤和严格模式：
+通过 `ParseOptions` 可以控制行尾填充、正则过滤、严格模式与空正文行处理：
 
 ```python
 import re
@@ -16,11 +16,17 @@ lyrics = Lyrics.loads(
         fill_implicit_line_end=True,  # 是否填充隐式行尾时间
         line_filter=r"纯音乐.*?请欣赏",  # 黑名单过滤 (统一按正则理解, str 会被自动 compile)
         # line_filter=re.compile(r"纯音乐.*?请欣赏"),  # 也可直接传入已编译的正则
+        keep_empty_lines=False,  # 是否将 [00:20.82] 这类空正文行保留为空歌词行
     ),
 )
 
 # lyrics[0].end == lyrics[1].start == 5000
 ```
+
+默认 `keep_empty_lines=False`，方括号空正文行按 SPL 折叠为上一句歌词的 `end`。
+如果希望像滚动歌词播放器那样把空行保留为独立一行（不写上一行的 `end`），传
+`keep_empty_lines=True`；即使开启，空行也永远不当参考行锚点，遇到同时间戳的真实
+歌词时仍以真实歌词为准。
 
 `line_filter` 按正则表达式处理：传入字符串会自动 `re.compile`，随后用
 `pattern.search` 逐行匹配，命中的行会被丢弃。想按字面子串过滤时，先用
@@ -151,8 +157,9 @@ print(line.reference_lines[0][0].content)  # "虽然歌声无形"
   （如 `[00:05.650][00:05.730]徘[00:06.130]徊[00:06.450]`），就按“首字延迟”读成
   一行；如果正文里没有其他时间标签，仍按重复行简写展开成多行。实测语料里 199 行
   此类写法有 197 行的两个标签只差 0.1~1.3 秒。
-- 整行只有尖括号标签（如 `<00:01.000><00:02.000>`）保留为空正文行，用来承载空字幕
-  cue，`dumps()` 也用同样的形式写回。
+- 空正文行默认折叠为纯结束标记；如果需要保留为空歌词行，启用
+  `ParseOptions(keep_empty_lines=True)`（仍不参与翻译匹配）。`dumps()`
+  写出空正文行时一律使用标准方括号 `[start]`，不自造尖括号方言。
 - 默认不填充隐式行尾（`end=None` 表示未知）。需要“持续到下一行开始”时请启用
   `ParseOptions(fill_implicit_line_end=True)`；字幕导出默认自带这一语义。
 
