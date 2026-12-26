@@ -157,3 +157,60 @@ class TestParseTimetag:
         """测试边界情况."""
         # 最大分钟数
         assert parse_timetag("[9999:59.999]") is not None
+
+    def test_hour_timetag_with_decimal(self) -> None:
+        """四段带小时时间标签 ([hh:mm:ss.xxx]) 零歧义解析, 不影响 [mm:ss:cc]."""
+        assert parse_timetag("[00:00:12.123]") == 12_123
+        assert parse_timetag("[01:02:03.45]") == 3_723_450
+        assert parse_timetag("[01:02:03.450]") == 3_723_450
+        assert parse_timetag("[01:02:03.5]") == 3_723_500
+        assert parse_timetag("[ 1 : 02 : 03 . 456789 ]") == 3_723_456
+        assert parse_timetag("[99:59:59.999]") == 99 * 3_600_000 + 59 * 60_000 + 59_999
+        # 无小数点的 [01:02:03] 仍按 [mm:ss:cc] 读作 1 分 2.03 秒
+        assert parse_timetag("[01:02:03]") == 62_030
+        # 三冒号无小数点不合法
+        assert parse_timetag("[01:02:03:45]") is None
+        # 小时超 2 位不合法
+        assert parse_timetag("[100:00:00.000]") is None
+
+    def test_hour_timetag_warns_when_minutes_ge_60(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level("WARNING", logger="lemony_lrc_parser"):
+            ms = parse_timetag("[00:75:90.123]")
+        assert ms == 75 * 60_000 + 90_123
+        msgs = [rec.getMessage() for rec in caplog.records]
+        assert any("minutes >= 60" in m for m in msgs)
+        assert any("seconds >= 60" in m for m in msgs)
+
+        # 普通 [mm:ss.fff] 允许分钟 >= 60, 不应误报 minutes >= 60
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="lemony_lrc_parser"):
+            assert parse_timetag("[62:03.450]") == 3_723_450
+        assert not caplog.records
+
+    def test_hour_timetag_in_full_parse_and_dumps_roundtrip(self) -> None:
+        """整份解析 (含逐字标签与最大值) 与 dumps 规范化写出为 [mm:ss.fff] 且满足不动点."""
+        from lemony_lrc_parser import Lyrics
+
+        src = (
+            "[01:02:03.450]<01:02:03.500>Hello <01:02:04.000>world[01:02:05.000]\n"
+            "[01:02:10.50]Next line\n"
+            "[99:59:59.999]Max hour line\n"
+        )
+        lyrics = Lyrics.loads(src)
+        assert len(lyrics) == 3
+        assert lyrics[0].start == 3_723_450
+        assert lyrics[0].end == 3_725_000
+        assert lyrics[0].text == "Hello world"
+        assert lyrics[0].content[0].start == 3_723_500
+        assert lyrics[1].start == 3_730_500
+        assert lyrics[2].start == 99 * 3_600_000 + 59 * 60_000 + 59_999
+        assert lyrics.validate() == []
+
+        dumped = lyrics.dumps()
+        assert "[62:03.450]" in dumped
+        assert "<62:03.500>" in dumped
+        assert "[62:10.500]" in dumped
+        assert "[5999:59.999]" in dumped
+        assert Lyrics.loads(dumped).dumps() == dumped

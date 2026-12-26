@@ -31,8 +31,12 @@ def compile_regex(pattern: str) -> re.Pattern[str]:
 def _make_timetag_regex(open_char: str, close_char: str, prefix: str = "") -> str:
     """按括号符号和命名组前缀生成一段时间标签子模式.
 
-    行标签 (``[mm:ss.xxx]``) 与逐字标签 (``<mm:ss.xxx>``) 的结构完全一致,
-    只有括号符号与命名组前缀不同, 因此统一由本函数生成, 避免复制粘贴漂移.
+    行标签 (``[mm:ss.xxx]`` / ``[hh:mm:ss.xxx]``) 与逐字标签
+    (``<mm:ss.xxx>`` / ``<hh:mm:ss.xxx>``) 的结构完全一致, 只有括号符号与命名组
+    前缀不同, 因此统一由本函数生成, 避免复制粘贴漂移.
+
+    带小时的四段写法要求小数部分前使用 ``.`` 分隔, 与 ``[mm:ss:cc]`` (两个冒号、
+    无小数点) 零歧义.
 
     Args:
         open_char: 起始括号 (已转义), 如 ``r"\\["`` 或 ``r"\\<"``.
@@ -44,27 +48,35 @@ def _make_timetag_regex(open_char: str, close_char: str, prefix: str = "") -> st
     (?:
         {open_char}
             \s*
-                (?P<{prefix}min>\d{{1,4}})
-            \s*
-            :
-            \s*
-                (?P<{prefix}sec>\d{{1,2}})
-            \s*
             (?:
-                [:\.]
-                \s*
+                (?P<{prefix}hour>\d{{1,2}})
+                \s* : \s*
+                (?P<{prefix}h_min>\d{{1,2}})
+                \s* : \s*
+                (?P<{prefix}h_sec>\d{{1,2}})
+                \s* \. \s*
+                (?P<{prefix}h_tail>\d{{1,6}})
+            |
+                (?P<{prefix}min>\d{{1,4}})
+                \s* : \s*
+                (?P<{prefix}sec>\d{{1,2}})
+                (?:
+                    \s* [:\.] \s*
                     (?P<{prefix}tail>\d{{1,6}})
-                \s*
-            )?
+                )?
+            )
+            \s*
         {close_char}
     )
     """
 
 
-#: 行时间标签 ``[mm:ss.xxx]``, 命名组: ``min`` / ``sec`` / ``tail``.
+#: 行时间标签 ``[mm:ss.xxx]`` / ``[hh:mm:ss.xxx]``; 命名组为
+#: ``min`` / ``sec`` / ``tail``, 四段带小时分支为 ``hour`` / ``h_min`` /
+#: ``h_sec`` / ``h_tail`` (Python ``re`` 不允许同一模式内重名组).
 LINE_TIMETAG_REGEX: str = _make_timetag_regex(r"\[", r"\]")
 
-#: 逐字时间标签 ``<mm:ss.xxx>``, 命名组: ``min`` / ``sec`` / ``tail``.
+#: 逐字时间标签 ``<mm:ss.xxx>`` / ``<hh:mm:ss.xxx>``, 命名组同上.
 WORD_TIMETAG_REGEX: str = _make_timetag_regex(r"\<", r"\>")
 
 
