@@ -38,8 +38,9 @@ LRC 的 `[offset:]` 与 `apply_delta()` 的正负方向正好相反：
 - 本库的 `apply_delta(+ms)` 是把时间戳直接加 `ms`，表示歌词**延后**。
 
 因此从 metadata 读取 `offset` 并固化进时间戳时，推荐直接用
-`apply_metadata_offset()`，并显式传入 `positive_means` 声明正值方向（默认会在
-返回的副本里删掉 `offset`，免得播放器再偏移一次）：
+`lyrics.apply_metadata_offset()`（顶层也导出了 `llp.apply_metadata_offset()`
+和类型别名 `OffsetPositiveMeans`），显式传入 `positive_means` 声明正值方向
+（默认会在返回的副本里删掉 `offset`，免得播放器再偏移一次）：
 
 ```python
 from lemony_lrc_parser import Lyrics

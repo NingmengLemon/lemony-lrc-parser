@@ -262,10 +262,21 @@ class TestApplyMetadataOffset:
     def test_invalid_offset_raises_invalid_lyrics_error(self) -> None:
         from lemony_lrc_parser.exceptions import InvalidLyricsError
 
-        lyrics = Lyrics.loads("[offset: abc]\n[00:10.000]hello\n")
+        for bad in ("abc", "", "1_000", "５００"):
+            lyrics = Lyrics.loads(f"[offset: {bad}]\n[00:10.000]hello\n")
+            with pytest.raises(InvalidLyricsError, match="metadata.offset"):
+                lyrics.apply_metadata_offset(positive_means="earlier")
+            issues = [i for i in lyrics.validate() if i.code == "offset-not-int"]
+            assert len(issues) == 1, bad
 
-        with pytest.raises(InvalidLyricsError, match="metadata.offset"):
-            lyrics.apply_metadata_offset(positive_means="earlier")
+    def test_signed_and_zero_offset_values(self) -> None:
+        plus = Lyrics.loads("[offset: +500]\n[00:10.000]hello\n")
+        assert plus.apply_metadata_offset(positive_means="earlier")[0].start == 9500
+
+        zero = Lyrics.loads("[offset: 0]\n[00:10.000]hello\n")
+        shifted = zero.apply_metadata_offset(positive_means="earlier")
+        assert shifted[0].start == 10_000
+        assert "offset" not in shifted.metadata
 
     def test_underflow_raises_timestamp_underflow_error(self) -> None:
         lyrics = Lyrics.loads("[offset: 5000]\n[00:01.000]hello\n")
@@ -287,10 +298,16 @@ class TestApplyMetadataOffset:
                 positive_means="earlier",
                 clear_metadata="yes",  # ty: ignore[invalid-argument-type]
             )
+        with pytest.raises(ProgrammingError, match="clear_metadata"):
+            lyrics.apply_metadata_offset(
+                positive_means="earlier",
+                clear_metadata=1,  # ty: ignore[invalid-argument-type]
+            )
 
     def test_top_level_export(self) -> None:
         import lemony_lrc_parser as llp
 
+        assert hasattr(llp, "OffsetPositiveMeans")
         lyrics = llp.loads("[offset: 500]\n[00:10.000]hello\n")
         shifted = llp.apply_metadata_offset(lyrics, positive_means="earlier")
         assert shifted[0].start == 9500

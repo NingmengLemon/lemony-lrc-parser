@@ -16,7 +16,10 @@ __all__ = [
     "DC_SLOTS",
     "is_bracket_balanced",
     "match_to_ms",
+    "parse_signed_int",
 ]
+
+_SIGNED_ASCII_INT = re.compile(r"\A\s*[+-]?[0-9]+\s*\Z")
 
 #: 供包内 dataclass 复用的 ``slots`` 参数 (按解释器版本降级).
 #:
@@ -105,3 +108,14 @@ def is_bracket_balanced(text: str) -> bool:
                 return False
             depth -= 1
     return depth == 0
+
+
+def parse_signed_int(raw: str) -> int | None:
+    """将 ASCII 带符号整数字符串解析为 ``int``, 非法时返回 ``None``.
+
+    相比内置 ``int()``, 拒绝 Python 风格的千分位下划线 (``"1_000"``) 与非 ASCII
+    数字 (如全角 ``"５００"``), 供 ``offset`` 的校验与偏移应用共用.
+    """
+    if _SIGNED_ASCII_INT.match(raw) is None:
+        return None
+    return int(raw)

@@ -12,12 +12,11 @@
 
 - `[offset: +N]` 的含义是歌词整体提前 N 毫秒，即时间戳 `-= N`。
 - 本库的 `apply_delta(ms)` 是时间戳 `+= ms`，正数让歌词更晚，符号与 `offset`
-  相反。从 metadata 应用 offset 要取负号：
+  相反。固化 `[offset:]` 时推荐用显式指明方向的 `apply_metadata_offset()`：
 
   ```python
-  offset = int(lyrics.metadata.get("offset", 0))
-  shifted = lyrics.apply_delta(-offset)
+  shifted = lyrics.apply_metadata_offset(positive_means="earlier")
   ```
 
-- 本库不自动应用 offset。换算关系由
-  `tests/test_offset.py::TestLrcOffsetConvention` 固定。
+- 本库不自动应用 offset。换算关系与 helper 行为由
+  `tests/test_offset.py` 固定。

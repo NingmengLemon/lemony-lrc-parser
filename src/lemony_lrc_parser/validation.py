@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from ._utils import DC_SLOTS
+from ._utils import DC_SLOTS, parse_signed_int
 from .models import BasicLyricLine, Lyrics
 from .regex import METATAG_KEY_REGEX, compile_regex
 
@@ -289,14 +289,11 @@ def _check_metadata(lyrics: Lyrics, issues: list[ValidationIssue]) -> None:
             )
 
     offset_raw = lyrics.metadata.get("offset")
-    if offset_raw is not None:
-        try:
-            int(offset_raw)
-        except ValueError:
-            issues.append(
-                ValidationIssue(
-                    code="offset-not-int",
-                    message=f"metadata.offset value {offset_raw!r} is not a valid integer",
-                    severity="warning",
-                )
+    if offset_raw is not None and parse_signed_int(offset_raw) is None:
+        issues.append(
+            ValidationIssue(
+                code="offset-not-int",
+                message=f"metadata.offset value {offset_raw!r} is not a valid integer",
+                severity="warning",
             )
+        )

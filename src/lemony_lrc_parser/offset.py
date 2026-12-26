@@ -1,7 +1,8 @@
 """时间偏移工具.
 
 提供 :func:`apply_delta` 对 :class:`.models.Lyrics` 内所有时间戳做原地偏移,
-以及 :func:`iter_all_timestamps` 迭代出所有时间戳用于下溢检测.
+:func:`apply_metadata_offset` 显式应用 ``metadata["offset"]``, 以及
+:func:`iter_all_timestamps` / :func:`min_timestamp` / :func:`max_timestamp`.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Literal
 
+from ._utils import parse_signed_int
 from .exceptions import InvalidLyricsError, ProgrammingError
 from .models import BasicLyricLine, Lyrics
 
@@ -70,12 +72,9 @@ def apply_metadata_offset(
     if raw_offset is None:
         return lyrics.copy()
 
-    try:
-        offset_ms = int(raw_offset)
-    except ValueError as exc:
-        raise InvalidLyricsError(
-            f"Invalid metadata.offset value: {raw_offset!r}"
-        ) from exc
+    offset_ms = parse_signed_int(raw_offset)
+    if offset_ms is None:
+        raise InvalidLyricsError(f"Invalid metadata.offset value: {raw_offset!r}")
 
     delta = -offset_ms if positive_means == "earlier" else offset_ms
     shifted = lyrics.apply_delta(delta)
