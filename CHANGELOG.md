@@ -22,6 +22,12 @@
   - `*` / `<` 等无意义运算符自然抛 `TypeError`, 无需再在 `pyproject.toml` 里
     全局忽略 `ty` 的 `invalid-method-override` 规则.
 
+### Tooling
+
+- CI 测试矩阵新增 PyPy (`pypy3.11` / `pypy3.12`) 与 free-threaded CPython
+  (`3.14t` / `3.15t`), 并在 `pyproject.toml` 补上 `Implementation :: CPython`
+  与 `Implementation :: PyPy` classifier.
+
 ## [0.6.1] — 2026-12-26
 
 补丁版本: 修复库日志默认行为、字幕 BOM 解析与若干参数校验细节, 并完成 0.6.x
