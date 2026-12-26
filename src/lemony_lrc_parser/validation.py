@@ -29,9 +29,9 @@ ValidationSeverity = Literal["warning", "error"]
 def _valid_metadata_key(key: str) -> bool:
     """检查一个 metadata key 是否符合当前 parser 支持的格式.
 
-    直接复用 :data:`.regex.METATAG_KEY_REGEX` (以字母开头, 字母/数字组成,
-    总长 1-16), 与解析端保持同一规则来源——此前此处手工实现时缺少长度
-    上限, 超长 key 能通过校验却会在重新解析时丢失.
+    直接复用 :data:`.regex.METATAG_KEY_REGEX` (单个 ``#`` 注释标签, 或以字母开头、
+    字母/数字组成、总长 1-16), 与解析端保持同一规则来源——此前此处手工实现时缺少
+    长度上限, 超长 key 能通过校验却会在重新解析时丢失.
     """
     return compile_regex(rf"^{METATAG_KEY_REGEX}$").match(key) is not None
 
@@ -283,7 +283,7 @@ def _check_metadata(lyrics: Lyrics, issues: list[ValidationIssue]) -> None:
                 ValidationIssue(
                     code="invalid-metadata-key",
                     message=f"Metadata key {key!r} does not match expected pattern "
-                    "(alpha-numeric, starting with letter, max 16 chars)",
+                    "('#' or alpha-numeric, starting with letter, max 16 chars)",
                     severity="warning",
                 )
             )

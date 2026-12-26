@@ -158,8 +158,12 @@ LRC 没有官方规范，下面每一条都是在"保真 / 易用 / 与其它实
 
 - 只有整行都由 `[key: value]` 构成时才算 metadata 行；正文中间的
   `[to: sender]` 不会把整行吞掉。
-- key 规则：字母开头，字母数字，最多 16 位（`regex.METATAG_KEY_REGEX`）。
-  `[#...]` 形式的注释因此不算 metadata。
+- key 规则：单个 `#`（`[#: ...]` 注释标签），或字母开头、字母数字、最多 16 位
+  （`regex.METATAG_KEY_REGEX`）。无冒号的 `[# ...]` 与裸 `#` 不算 metadata。
+- 注释标签 `[#: ...]` 归入 `metadata`（可重复，读全部注释用
+  `metadata.getlist("#")`）。已知限制：文件头里与其他 ID 标签穿插的注释会保留
+  顺序，但穿插在歌词正文之间的注释写出时会归拢到文件顶部，不保留在正文中的相对
+  位置。
 - value 的边界由配对方括号决定：`[al: Album [Deluxe]]` 读作 `Album [Deluxe]`。
   不平衡时（`[ti: 50% ]off]`）整行按正文处理，不猜边界；写出这类 value 时告警
   但照常写出。不引入转义语法，理由见 [not-planned.md](not-planned.md)。

@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from lemony_lrc_parser import BasicLyricLine, Lyrics, ParseOptions
+from lemony_lrc_parser import BasicLyricLine, Lyrics, ParseOptions, parse_with_report
 from lemony_lrc_parser.parser import LrcParser, parse_line, parse_lrc
 
 
@@ -119,7 +119,10 @@ class TestMetatagScannerEdgeCases:
             ("[ti: a][ar: b]", {"ti": "a", "ar": "b"}),  # 无空格分隔
             ("[a1: x]", {"a1": "x"}),  # key 允许数字 (非首位)
             ("[ti: a][ti: b]", {"ti": "b"}),  # 重复 key: 后者覆盖
-            ("[ti: a]", {"ti": "a"}),
+            ("[#: comment]", {"#": "comment"}),  # 注释标签
+            ("[#:comment]", {"#": "comment"}),
+            ("[#:]", {"#": ""}),
+            ("[#: note [v2]]", {"#": "note [v2]"}),  # 注释内配对方括号
         ],
     )
     def test_accepts(self, line: str, expected: dict[str, str]) -> None:
@@ -139,6 +142,12 @@ class TestMetatagScannerEdgeCases:
             "[ti: a [b]",  # value 方括号不平衡
             "[ti: a]b",  # 标签之后还有正文
             "x[ti: a]",  # 标签之前有正文
+            "[# comment]",  # 无冒号不算注释标签
+            "[#]",  # 无冒号空注释标签
+            "[#foo: bar]",  # # 后带字母/数字不算合法 key
+            "[##: bar]",  # 多个 # 不算合法 key
+            "# comment",  # 裸 # 不算注释标签
+            "#",  # 单独裸 #
         ],
     )
     def test_rejects(self, line: str) -> None:
@@ -155,6 +164,32 @@ class TestMetatagScannerEdgeCases:
 
         assert "[al: Album [Deluxe] [Remastered]]" in text
         assert Lyrics.loads(text).metadata == {"al": "Album [Deluxe] [Remastered]"}
+
+    def test_comment_metatags_preserved_and_not_attached_as_reference(self) -> None:
+        """``[#: ...]`` 归入 metadata, 多条保留且不会被当成孤儿行或上一行的参考行."""
+        lrc = (
+            "[ti: Song]\n"
+            "[#: translated by Alice]\n"
+            "[00:01.000]Line 1\n"
+            "[#: chorus note]\n"
+            "[00:02.000]Line 2\n"
+        )
+        lyrics, report = parse_with_report(lrc, options=ParseOptions(strict=True))
+
+        assert not report
+        assert lyrics.metadata.getlist("#") == ["translated by Alice", "chorus note"]
+        assert lyrics.metadata.to_pairs() == [
+            ("ti", "Song"),
+            ("#", "translated by Alice"),
+            ("#", "chorus note"),
+        ]
+        assert [ln.text for ln in lyrics] == ["Line 1", "Line 2"]
+        assert lyrics[0].reference_lines == []
+
+        # 写出后注释归拢到顶部, 再读回无损一致
+        dumped = lyrics.dumps()
+        assert "[#: translated by Alice]\n[#: chorus note]\n" in dumped
+        assert Lyrics.loads(dumped) == lyrics
 
 
 class TestParseLrcBom:

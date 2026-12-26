@@ -236,6 +236,7 @@ class TestMetadata:
         ("key", "value", "code"),
         [
             ("#c", "v", "metadata-key-unparsable"),
+            ("##", "v", "metadata-key-unparsable"),
             ("ti", "50% ]off", "metadata-value-unbalanced"),
             ("ar", "a\nb", "metadata-value-newline"),
         ],
@@ -254,6 +255,12 @@ class TestMetadata:
             lyrics, options=SerializationOptions(with_metadata=False)
         )
         assert not report
+
+    def test_comment_key_has_no_event(self) -> None:
+        lyrics = Lyrics([_line(1000, None, [_tok("x")])], metadata={"#": "comment"})
+        text, report = dump_with_report(lyrics)
+        assert not report
+        assert text.startswith("[#: comment]\n")
 
 
 class TestReportApi:

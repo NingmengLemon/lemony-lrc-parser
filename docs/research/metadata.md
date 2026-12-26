@@ -10,8 +10,12 @@
 [by:LRC 制作者] [re:制作者程序] [ve:程序版本] [offset:时间补偿(ms)]
 ```
 
-这是 `MetadataKey` / `COMMON_METADATA_KEYS` 的取值来源。真实文件里还有非标准
-key，所以库只做类型提示，不校验。
+[LRC Wikipedia](https://en.wikipedia.org/wiki/LRC_%28file_format%29) 的 ID
+Tags 列表在此基础上另列了 `[#: comments]` 注释标签。以上合集是 `MetadataKey`
+/ `COMMON_METADATA_KEYS` / `MetadataDict` 的取值来源。真实文件里还有非标准
+key，所以库只做类型提示，不校验。`[#: ...]` 归入 `Metadata` 后可借助有序
+multimap 保留多条注释与文件头里的顺序；穿插在歌词正文中的相对位置暂不保留
+（见 [semantics.md](../design/semantics.md#metadata)）。
 
 ## value 能不能含 `]`
 

@@ -52,7 +52,10 @@ _TEXT_ALPHABET = st.sampled_from(
 #: ``test_roundtrip_matrix.py`` 的空白用例单独覆盖.
 texts = st.text(_TEXT_ALPHABET, min_size=1, max_size=12).filter(lambda s: s.strip())
 
-metadata_keys = st.from_regex(r"\A[a-zA-Z][a-zA-Z0-9]{0,15}\Z")
+metadata_keys = st.one_of(
+    st.just("#"),
+    st.from_regex(r"\A[a-zA-Z][a-zA-Z0-9]{0,15}\Z"),
+)
 metadata_values = st.text(st.sampled_from(list("abc XYZ 01:.()-歌")), max_size=12).map(
     str.strip
 )

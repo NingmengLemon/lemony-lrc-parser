@@ -14,6 +14,12 @@
 
 ### Added
 
+- 解析、校验与序列化支持 `[#: ...]` 注释标签: `METATAG_KEY_REGEX` 允许单个 `#`
+  作为 metadata key, `MetadataKey`、`COMMON_METADATA_KEYS` 与 `MetadataDict`
+  同步加入 `"#"`. 多条注释按出现顺序保留在 `metadata` 中 (可用
+  `metadata.getlist("#")` 读取), 不再被当作孤儿行丢弃或挂成上一行的参考行;
+  无冒号的 `[# ...]` 与裸 `#` 仍不视为注释. 已知限制: 穿插在歌词正文之间的
+  `[#: ...]` 写出时会归拢到文件顶部, 不保留正文中的相对位置.
 - `ParseOptions(keep_empty_lines=True)`: 可选把方括号空正文行 (`[00:20.82]`)
   保留为空的 `LyricLine` (不修改上一行的 `end`, 仍不当参考行锚点或同时间戳歌词的
   宿主), 与标准 `[start]` 写出形成无方言闭环.

@@ -202,6 +202,19 @@ class TestValidateLyricsIntegration:
         issues = lyrics.validate()
         assert not any(i.code == "invalid-metadata-key" for i in issues)
 
+    def test_metadata_comment_key_valid(self) -> None:
+        """单个 ``#`` 注释标签键通过校验, 但 ``#c`` / ``##`` 仍判为非法."""
+        lyrics = loads("[00:01.000]hello\n")
+        lyrics.metadata["#"] = "note"
+        assert not any(i.code == "invalid-metadata-key" for i in lyrics.validate())
+
+        for bad in ("#c", "##", "#1"):
+            bad_lyrics = loads("[00:01.000]hello\n")
+            bad_lyrics.metadata[bad] = "bad"
+            _assert_issue(
+                bad_lyrics.validate(), "invalid-metadata-key", severity="warning"
+            )
+
 
 # ---------------------------------------------------------------------------
 # 直接测试 validate_lyrics 函数
