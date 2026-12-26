@@ -45,7 +45,7 @@ LRC 没有官方规范，下面每一条都是在"保真 / 易用 / 与其它实
   `fill_implicit_line_end` 按排序后的下一项处理，字幕导出在末行用
   `default_duration_ms` 兜底；三者用途不同，不能简单统一。
 - 要改的话先动什么：先定重复时间戳和末行 `end is None` 的归属，再改
-  `query.py` 的推断与 README 的说明。
+  `query.py` 的推断与[用户指南](../guide/query-and-merge.md)的说明。
 
 ## 乱序与负时间戳
 
@@ -139,9 +139,8 @@ LRC 没有官方规范，下面每一条都是在"保真 / 易用 / 与其它实
   模糊匹配对。模糊匹配必须可审计。
 - metadata 以主歌词为准，`other` 独有的 key 追加。`merge` / `merge_with_report`
   不修改输入；`merge_inplace` / `combine_inplace` 原地修改主歌词。
-- `combine` / `combine_inplace` 固定精确匹配；`+` / `+=` 已移除，调用直接抛
-  `TypeError`，不返回 `NotImplemented`，避免右操作数的 `UserList.__radd__`
-  把拼接接回去。
+- `combine` / `combine_inplace` 固定精确匹配；`+` / `+=` 不支持，调用直接抛
+  `TypeError`，不返回 `NotImplemented`。
 
 ## metadata
 
@@ -173,7 +172,7 @@ LRC 没有官方规范，下面每一条都是在"保真 / 易用 / 与其它实
   顺序都算数。与普通列表比较时只比行。它比较数据对象，不承诺跨写法不变：
   从源文本解析后再写回，token 时间可能因为省略冗余标签而归一化。往返检查
   按行级视图比较，见「往返保真度」。
-- `str in <模型>` 历史上在四个模型上语义各不相同（子串 / 词元相等 / 行相等），
+- `str in <模型>` 在四个模型上会有不同读法（子串 / 词元相等 / 行相等），
   为避免误读，现在统一抛 `TypeError`。文本查找用 `contains_text()` /
   `find_text()` / `find_regex()`。
 

@@ -69,9 +69,9 @@ strict 的判据只有一句：解析器不得不丢掉文件里的正文或逐�
 CLI 的 `validate` 把前后两者都输出：先是解析报告（位置是源文件行号），再是
 校验问题（位置是解析后的行下标）。`STRICT_ERROR_CODES` 里的事件和 error 级
 校验问题都算 error，`--fail-on-error` 据此决定退出码。它只管退出码，不改解析
-行为，所以没有沿用 "strict" 这个词。`validate` 期间在库的 logger 上挂一个
-`NullHandler`，避免同一批 warning 经 Python 的 last-resort handler 再打一遍；
-调用方自己配置的 handler 不受影响。
+行为，所以没有沿用 "strict" 这个词。包入口在 `lemony_lrc_parser` 根 logger
+上挂载了 `NullHandler`，消费方未配置 logging 时库的 warning 不会经 Python 的
+last-resort handler 刷到 stderr；调用方自己配置的 handler 不受影响。
 
 ## 序列化报告
 

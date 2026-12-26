@@ -12,10 +12,7 @@
 from __future__ import annotations
 
 import argparse
-import logging
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 from .exceptions import LyricsParserError
@@ -24,9 +21,6 @@ from .parser import parse_with_report
 from .report import STRICT_ERROR_CODES, ParseReport
 from .style import LineEnding, detect_line_ending
 from .validation import ValidationOptions
-
-#: 库的根 logger; ``validate`` 期间在它上面挂 NullHandler, 见 :func:`_quiet_library_logs`.
-_LIBRARY_LOGGER = "lemony_lrc_parser"
 
 
 def _resolve_args(args: list[str] | None = None) -> argparse.Namespace:
@@ -137,24 +131,6 @@ def _resolve_line_ending(choice: str, source: str) -> LineEnding:
     return "crlf" if detect_line_ending(source) == "crlf" else "lf"
 
 
-@contextmanager
-def _quiet_library_logs() -> Iterator[None]:
-    """临时屏蔽库自己的日志.
-
-    ``validate`` 会把解析事件按结构化格式打印出来; 不屏蔽的话, 没配置 logging 时
-    Python 的 last-resort handler 会把同一批 warning 再原样打一遍. 挂的是
-    NullHandler 而不是改级别, 所以调用方自己配置的 handler (以及测试的 caplog)
-    照常能收到.
-    """
-    logger = logging.getLogger(_LIBRARY_LOGGER)
-    handler = logging.NullHandler()
-    logger.addHandler(handler)
-    try:
-        yield
-    finally:
-        logger.removeHandler(handler)
-
-
 def _print_parse_report(report: ParseReport) -> int:
     """打印解析事件, 返回其中 error 级 (严格模式会拒绝的) 事件个数."""
     errors = 0
@@ -173,8 +149,7 @@ def _validate(path: str, *, fail_on_error: bool) -> int:
     if text is None:
         return 1
     try:
-        with _quiet_library_logs():
-            lyrics, report = parse_with_report(text)
+        lyrics, report = parse_with_report(text)
     except LyricsParserError as exc:
         print(f"Error: failed to parse {path}: {exc}", file=sys.stderr)
         return 1

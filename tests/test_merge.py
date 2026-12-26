@@ -322,6 +322,13 @@ class TestValidation:
                 [1, 2],  # ty: ignore[invalid-argument-type]
             )
 
+    def test_rejects_mixed_valid_and_invalid_items(self) -> None:
+        with pytest.raises(TypeError, match="str"):
+            merge(
+                Lyrics([_line(0, "A")]),
+                [_line(0, "甲"), "garbage"],  # ty: ignore[invalid-argument-type]
+            )
+
     def test_rejects_non_iterable(self) -> None:
         with pytest.raises(TypeError, match="Iterable"):
             merge(

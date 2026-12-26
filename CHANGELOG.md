@@ -12,6 +12,36 @@
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-26
+
+补丁版本: 修复库日志默认行为、字幕 BOM 解析与若干参数校验细节, 并完成 0.6.x
+用户指南拆分与文档整修.
+
+### Fixed
+
+- 包入口 `__init__.py` 为 `lemony_lrc_parser` 根 logger 挂载 `logging.NullHandler()`,
+  消费方未配置 logging 时不再经 `logging.lastResort` 向 stderr 输出裸 warning;
+  `cli.py` 随之移除临时的 `_quiet_library_logs()`.
+- `parse_srt()` / `parse_webvtt()` 去除前导 UTF-8 BOM (`\ufeff`), 避免带 BOM 且首行
+  即时间轴的字幕漏掉首条 cue.
+- `merge()` / `combine()` 传入混杂非 `LyricLine` 元素的可迭代对象时立即抛 `TypeError`,
+  不再静默丢弃非法元素.
+- `Lyrics.apply_delta()` 与 `<<` / `>>` 拒绝 `bool` 与非整数入参 (`apply_delta` 抛
+  `ProgrammingError`, 运算符返回 `NotImplemented` 触发 `TypeError`).
+
+### Docs
+
+- 顶层 README 收拢为概览、安装、快速开始和文档索引, 详细用法拆到
+  [`docs/guide/`](docs/guide/README.md), 文档示例测试同步改为
+  `tests/test_docs_examples.py` 并增加 README 示例执行与输出校验.
+- 整理用户指南与文档索引的表达并统一中文全角标点: 补全数据模型层级、文件读写、
+  从零构造、异常、CLI 输出与编码说明, 修正 `strict` 示例与 `[offset:]` 清理步骤,
+  并在 `pyproject.toml` 补上 `Documentation` 链接.
+- 复核 Python 3.15 正式版下的 `typing-extensions` 下限, 并更新版本支持文档的
+  PyPI 快照.
+- 同步 SPL 2026-11-02 修订, 记录独立兼容性字段并补 awlrc 用例;
+  `docs/research/timetags.md` 补充 `[hh:mm:ss]` 与无歧义 `[hh:mm:ss.fff]` 的区分.
+
 ## [0.6.0] — 2026-12-05
 
 破坏性版本: 移除 0.5.x 的弃用项, 这些接口不再产生 `DeprecationWarning`. 从
@@ -495,7 +525,7 @@
 按 [SPL 标准](https://moriafly.com/standards/spl.html)（Salt Player Lyrics，
 最近修订 2026-09-19）逐条对照之后的一轮语义修正。SPL 是目前唯一把 LRC 家族多年
 踩到的兼容性问题写成条文的文档；对照结果与 6 处有意偏离见
-[README「关于 SPL」](README.md#关于-spl) 与
+[解析页的「关于 SPL」](docs/guide/parsing.md#关于-spl) 与
 [`docs/research/spl.md`](docs/research/spl.md)，逐条用例在
 `tests/test_spl_conformance.py`。
 
@@ -810,7 +840,8 @@
 
 - 项目初始版本: LRC 解析与序列化, 时间标签工具, tox 配置.
 
-[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.4.1...v0.5.0

@@ -263,3 +263,34 @@ class TestModuleImports:
         assert not hasattr(llp, "parse_file")
         # OffsetSemantics 已被移除
         assert not hasattr(llp, "OffsetSemantics")
+
+
+class TestLibraryLogging:
+    """包根 logger 应遵循 Python 库规范挂载 NullHandler."""
+
+    def test_root_logger_has_null_handler(self) -> None:
+        import logging
+
+        logger = logging.getLogger("lemony_lrc_parser")
+        assert any(isinstance(h, logging.NullHandler) for h in logger.handlers)
+
+    def test_warnings_stay_silent_without_logging_config(self) -> None:
+        """消费方未配置 logging 时, 解析触发 warning 不应经 lastResort 写 stderr."""
+        import subprocess
+        import sys
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import lemony_lrc_parser as llp; "
+                "lyrics, report = llp.parse_with_report('orphan\\n[00:01.000]hi\\n'); "
+                "assert len(lyrics) == 1 and len(report) == 1",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stderr == ""

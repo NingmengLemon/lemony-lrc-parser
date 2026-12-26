@@ -1,6 +1,6 @@
 [project]
 name = "lemony-lrc-parser"
-version = "0.6.0"
+version = "0.6.1"
 authors = [{ name = "LemonekoUwU", email = "lemoneko233uwu@gmail.com" }]
 license = "MIT"
 description = "A simple LRC parser for Python."
@@ -42,6 +42,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/NingmengLemon/lemony-lrc-parser"
+Documentation = "https://github.com/NingmengLemon/lemony-lrc-parser/blob/main/docs/guide/README.md"
 Repository = "https://github.com/NingmengLemon/lemony-lrc-parser.git"
 Issues = "https://github.com/NingmengLemon/lemony-lrc-parser/issues"
 

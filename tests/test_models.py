@@ -796,13 +796,15 @@ class TestUnsupportedOperators:
         with pytest.raises(TypeError):
             lyrics *= 2
 
-    @pytest.mark.parametrize("ms", [1.5, "100"])
+    @pytest.mark.parametrize("ms", [1.5, "100", True, False])
     def test_shift_requires_int(self, ms: object) -> None:
         lyrics = Lyrics([_line(1000, "x")])
         with pytest.raises(TypeError):
             lyrics << ms  # ty: ignore[unsupported-operator]
         with pytest.raises(TypeError):
             lyrics >> ms  # ty: ignore[unsupported-operator]
+        with pytest.raises(ProgrammingError, match="int"):
+            lyrics.apply_delta(ms)  # ty: ignore[invalid-argument-type]
 
     def test_combine_rejects_non_iterable(self) -> None:
         with pytest.raises(TypeError, match="Iterable"):

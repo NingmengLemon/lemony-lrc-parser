@@ -96,9 +96,7 @@ def _parse_ts(s: str) -> int:
     hours = int(match["h"] or 0)
     minutes = int(match["m"])
     seconds = int(match["s"])
-    tail = match["ms"]
-    # 标准化毫秒到 3 位: "1" -> 100, "12" -> 120, "123456" -> 123
-    tail = tail[:3] if len(tail) > 3 else tail.ljust(3, "0")
+    tail = match["ms"].ljust(3, "0")
     millis = int(tail)
     if minutes >= 60 or seconds >= 60:
         raise InvalidLyricsError(f"Invalid subtitle timestamp: {s!r}")
@@ -243,6 +241,7 @@ def _cue_block_to_line(block: list[str]) -> LyricLine | None:
 
 def _parse_subtitle(text: str) -> Lyrics:
     """SRT / WebVTT 通用块解析: 提取所有 cue 块并按 ``start`` 排序."""
+    text = text.removeprefix("\ufeff")
     lyrics = Lyrics()
     for block in _split_blocks(text):
         # 跳过 WebVTT 头部与 NOTE / STYLE / REGION 块
@@ -254,7 +253,7 @@ def _parse_subtitle(text: str) -> Lyrics:
         line = _cue_block_to_line(block)
         if line is not None:
             lyrics.append(line)
-    lyrics.sort(key=lambda ln: ln.start)
+    lyrics.sort_inplace()
     return lyrics
 
 
