@@ -24,19 +24,21 @@
 
 ## `Lyrics` 是聚合入口
 
-`Lyrics` 继承 `UserList[LyricLine]`，同时承担面向对象的 API 入口：
-`loads` / `dumps`、`validate`、`combine`、`apply_delta`、`to_srt` 等都在它身上。
-这些方法通过函数级延迟导入委托给各自模块，`models.py` 只放入口，不放实现。
+`Lyrics` 实现 `collections.abc.Sequence[LyricLine]`（私有 `_lines` 列表，
+`BasicLyricLine` 同理实现 `Sequence[LyricToken]`），同时承担面向对象的 API
+入口：`loads` / `dumps`、`validate`、`combine`、`apply_delta`、`to_srt` 等都在
+它身上。这些方法通过函数级延迟导入委托给各自模块，`models.py` 只放入口，不放
+实现。
 
 这是有意的取舍：用一个对象拿到全部高频操作，代价是 `Lyrics` 的方法面会变宽。
 控制办法是只把高频、直觉上属于歌词对象的能力挂成方法，低频的工具型能力做成
 独立模块的函数，顶层 `__all__` 保持克制。
 
-`UserList` 意味着用户可以直接 `append` 乱序行或非预期对象，绕过不变量。
-本库不重写所有 list mutator（成本高，也违反用户对 list 的预期），而是提供
-`add_line` / `sort_inplace` / `sorted` 与 `validate()`，并在文档里写明直接 list
-操作不排序、不校验。`lyrics.sort()` 不可用，因为 `LyricLine` 没有开 dataclass
-的 `order`。
+不继承 `UserList`（也不继承带 `__iadd__` 的 `MutableSequence`），避免拖入
+`*`、`<`、`sort()`、公开 `.data` 与静默列表拼接等无关行为；变更通过显式方法
+（`append` / `extend` / `insert` / `pop` / `remove` / `clear` 与下标赋值/删除）
+提供并校验元素类型。基础变更方法不自动排序也不校验时间不变量，按时间维护统一走
+`add_line` / `sort_inplace` / `sorted` 与 `validate()`。
 
 ## 解析器
 

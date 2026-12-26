@@ -13,8 +13,6 @@
 from __future__ import annotations
 
 import re
-import sys
-from collections import UserList
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import (
@@ -37,11 +35,6 @@ from .style import LineEnding
 if TYPE_CHECKING:
     from .merge import MergeOptions, MergeReport
     from .validation import ValidationIssue, ValidationOptions
-
-if sys.version_info >= (3, 10):
-    from types import NotImplementedType
-else:
-    NotImplementedType = type(NotImplemented)
 
 __all__ = [
     "BasicLyricLine",
@@ -264,54 +257,152 @@ class LyricToken:
         )
 
 
-class BasicLyricLine(UserList[LyricToken]):
+class BasicLyricLine(Sequence[LyricToken]):
     """一行歌词主体 (由若干 :class:`LyricToken` 组成的线性序列) .
 
-    对于单段整行歌词, 此列表长度通常为 1; 对于逐字歌词, 长度为各词元数量.
+    对于单段整行歌词, 此序列长度通常为 1; 对于逐字歌词, 长度为各词元数量.
 
     Note:
         文本查找请用 :meth:`contains_text` (子串判定) 或
         :meth:`LyricLine.contains_text`; ``"xxx" in line`` 会抛
         :class:`TypeError` —— 同一个 ``in`` 在不同模型上语义不一致, 容易误读.
-        词元相等判定请直接用 ``token in line`` 以外的显式写法
-        (``any(token == t for t in line)``) 或列表方法.
 
     Note:
-        构造函数会**深拷贝**传入的词元; 而 :meth:`~collections.UserList.append`
-        / ``extend`` / ``insert`` / 下标赋值沿用 ``list`` 语义存**引用**.
+        构造函数与切片会**深拷贝**词元; 而 :meth:`append` / :meth:`extend` /
+        :meth:`insert` / 下标赋值存**引用**.
     """
 
-    __slots__ = ()
+    __slots__ = ("_tokens",)
 
     def __init__(self, tokens: Iterable[LyricToken] | None = None) -> None:
-        super().__init__((t.copy() for t in tokens) if tokens is not None else None)
+        self._tokens: list[LyricToken] = (
+            [t.copy() for t in self._check_tokens(tokens)] if tokens is not None else []
+        )
+
+    @staticmethod
+    def _check_token(token: object) -> LyricToken:
+        if not isinstance(token, LyricToken):
+            raise TypeError(f"expected a LyricToken, got {type(token).__name__}")
+        return token
+
+    @classmethod
+    def _check_tokens(cls, tokens: object) -> list[LyricToken]:
+        if isinstance(tokens, (str, bytes, LyricToken)) or not isinstance(
+            tokens, Iterable
+        ):
+            raise TypeError(
+                f"expected an iterable of LyricToken, got {type(tokens).__name__}"
+            )
+        return [cls._check_token(t) for t in tokens]
+
+    @override
+    def __len__(self) -> int:
+        return len(self._tokens)
+
+    @override
+    def __iter__(self) -> Iterator[LyricToken]:
+        return iter(self._tokens)
+
+    @override
+    def __reversed__(self) -> Iterator[LyricToken]:
+        return reversed(self._tokens)
+
+    @overload
+    def __getitem__(self, index: SupportsIndex) -> LyricToken: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> BasicLyricLine: ...
+
+    @override
+    def __getitem__(self, index: SupportsIndex | slice) -> LyricToken | BasicLyricLine:
+        if isinstance(index, slice):
+            return BasicLyricLine(self._tokens[index])
+        return self._tokens[index]
+
+    @overload
+    def __setitem__(self, index: SupportsIndex, value: LyricToken) -> None: ...
+
+    @overload
+    def __setitem__(self, index: slice, value: Iterable[LyricToken]) -> None: ...
+
+    def __setitem__(
+        self, index: SupportsIndex | slice, value: LyricToken | Iterable[LyricToken]
+    ) -> None:
+        if isinstance(index, slice):
+            self._tokens[index] = self._check_tokens(value)
+        else:
+            self._tokens[index] = self._check_token(value)
+
+    def __delitem__(self, index: SupportsIndex | slice) -> None:
+        del self._tokens[index]
+
+    def append(self, token: LyricToken) -> None:
+        """在末尾追加一个词元 (存引用)."""
+        self._tokens.append(self._check_token(token))
+
+    def extend(self, tokens: Iterable[LyricToken]) -> None:
+        """在末尾依次追加多个词元 (存引用)."""
+        self._tokens.extend(self._check_tokens(tokens))
+
+    def insert(self, index: SupportsIndex, token: LyricToken) -> None:
+        """在指定位置插入一个词元 (存引用)."""
+        self._tokens.insert(index, self._check_token(token))
+
+    def pop(self, index: SupportsIndex = -1) -> LyricToken:
+        """移除并返回指定位置的词元."""
+        return self._tokens.pop(index)
+
+    def remove(self, token: LyricToken) -> None:
+        """移除首次出现的相等词元."""
+        self._tokens.remove(token)
+
+    def clear(self) -> None:
+        """清空所有词元."""
+        self._tokens.clear()
 
     def contains_text(self, needle: str) -> bool:
         """本行文本是否包含 ``needle`` (子串判定, 区分大小写)."""
         return needle in self.text
 
+    @override
     def __contains__(self, item: object) -> bool:
-        """成员判定: ``str`` 抛 ``TypeError``, 其它类型走列表相等判定.
+        """成员判定: ``str`` 抛 ``TypeError``, 其它类型按词元相等判定.
 
         Note:
             ``in`` 在文本和词元之间有歧义; 文本查找请用 :meth:`contains_text`.
         """
         if isinstance(item, str):
             _reject_ambiguous_contains(self)
-        return super().__contains__(item)
+        return item in self._tokens
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, BasicLyricLine):
+            return self._tokens == other._tokens
+        if isinstance(other, list):
+            return self._tokens == other
+        return NotImplemented
+
+    def __repr__(self) -> str:
+        return f"BasicLyricLine({self._tokens!r})"
 
     def __str__(self) -> str:
         return self.text
 
     @property
     def text(self) -> str:
-        return "".join(token.content for token in self)
+        return "".join(token.content for token in self._tokens)
+
+    def __copy__(self) -> BasicLyricLine:
+        inst = type(self).__new__(type(self))
+        inst._tokens = self._tokens.copy()
+        return inst
 
     def copy(self) -> BasicLyricLine:
-        return BasicLyricLine(self)
+        return BasicLyricLine(self._tokens)
 
     def to_dict(self) -> list[LyricTokenDict]:
-        return [token.to_dict() for token in self]
+        return [token.to_dict() for token in self._tokens]
 
     @classmethod
     def from_dict(cls, data: Sequence[Mapping[str, Any]]) -> BasicLyricLine:
@@ -438,27 +529,26 @@ class LyricLine:
         )
 
 
-class Lyrics(UserList[LyricLine]):
+class Lyrics(Sequence[LyricLine]):
     """一份完整的歌词.
 
-    :class:`Lyrics` 直接继承 :class:`~collections.UserList`, 其**自身**就是按
-    时间顺序排列的歌词行序列. 可直接 ``for line in lyrics`` 迭代、``len(lyrics)``
-    取行数, 或通过下标/切片访问具体行, 也支持 ``append`` / ``extend`` 等标准
-    列表操作.
+    :class:`Lyrics` 实现 :class:`~collections.abc.Sequence` 协议, 其**自身**就是
+    歌词行序列: 可直接 ``for line in lyrics`` 迭代、``len(lyrics)`` 取行数、下标
+    或切片访问, 并提供 :meth:`append` / :meth:`extend` / :meth:`insert` /
+    :meth:`pop` / :meth:`remove` / :meth:`clear` 与 :meth:`add_line` /
+    :meth:`sort_inplace` 等变更入口.
 
     Note:
-        相等性比较: 两份 :class:`Lyrics` 比**行序列 + metadata**; 与普通列表或
-        其它 ``UserList`` 比较时仍只比行 (它们没有 metadata) . 改前只比行, 于是
-        "仅 ``metadata`` 不同"的两份歌词会被判为相等 —— 拿 ``==`` 检查往返时
-        这是假阳性 (``loads(dumps(x)) == x`` 在 metadata 丢掉的情况下照样为真) .
-        metadata 的相等性沿用 :class:`~.metadata.Metadata` 的口径: 比全部条目,
-        因此同名 key 的重复项与标签顺序都算数.
+        相等性比较: 两份 :class:`Lyrics` 比**行序列 + metadata**; 与普通 ``list``
+        比较时只比行 (列表没有 metadata). metadata 的相等性沿用
+        :class:`~.metadata.Metadata` 的口径: 比全部条目, 因此同名 key 的重复项与
+        标签顺序都算数.
 
     Note:
-        拷贝语义与 ``list`` 有出入: 构造函数 (``Lyrics(lines)``) 与切片会
-        **深拷贝**行 (``lyrics[:][0] is lyrics[0]`` 为 ``False``), 而
-        ``append`` / ``extend`` / 下标赋值沿用 ``list`` 语义存**引用**
-        (``lyrics.append(line)`` 之后再改动 ``line`` 会直接影响 ``lyrics``) .
+        拷贝语义: 构造函数 (``Lyrics(lines)``) 与切片会**深拷贝**行
+        (``lyrics[:][0] is lyrics[0]`` 为 ``False``), 而 ``append`` /
+        ``extend`` / ``insert`` / ``add_line`` / 下标赋值存**引用**
+        (改动行对象会直接反映在 ``lyrics`` 中).
 
     Note:
         按文本查找用 :meth:`contains_text` / :meth:`find_text` (子串, 区分大小写);
@@ -468,11 +558,10 @@ class Lyrics(UserList[LyricLine]):
         metadata: 元数据键值对 (如 ``ti``、``ar``、``offset`` 等) , 类型是
             :class:`~.metadata.Metadata` —— 有序、**同名可重复**的映射, 而不是
             裸 ``dict`` (``[ti: A]`` 与 ``[ti: B]`` 都会留下) . 常见 key 的类型
-            提示见 :data:`MetadataKey` / :class:`MetadataDict` (库不校验、也不
-            限制 key) .
+            提示见 :data:`MetadataKey` / :class:`MetadataDict` (库不限制 key 集合) .
     """
 
-    __slots__ = ("_metadata",)
+    __slots__ = ("_lines", "_metadata")
 
     def __init__(
         self,
@@ -483,8 +572,26 @@ class Lyrics(UserList[LyricLine]):
         | Iterable[tuple[str, str]]
         | None = None,
     ) -> None:
-        super().__init__((i.copy() for i in lines) if lines is not None else None)
+        self._lines: list[LyricLine] = (
+            [i.copy() for i in self._check_lines(lines)] if lines is not None else []
+        )
         self.metadata = metadata if metadata is not None else Metadata()
+
+    @staticmethod
+    def _check_line(line: object) -> LyricLine:
+        if not isinstance(line, LyricLine):
+            raise TypeError(f"expected a LyricLine, got {type(line).__name__}")
+        return line
+
+    @classmethod
+    def _check_lines(cls, lines: object) -> list[LyricLine]:
+        if isinstance(lines, (str, bytes, LyricLine)) or not isinstance(
+            lines, Iterable
+        ):
+            raise TypeError(
+                f"expected an iterable of LyricLine, got {type(lines).__name__}"
+            )
+        return [cls._check_line(line) for line in lines]
 
     @property
     def metadata(self) -> Metadata:
@@ -498,9 +605,7 @@ class Lyrics(UserList[LyricLine]):
     ) -> None:
         """赋值时统一转成 :class:`Metadata`.
 
-        保留 ``lyrics.metadata = {"ti": "x"}`` 这种既有写法 (0.4.x 里
-        ``metadata`` 就是普通属性, 直接赋 ``dict`` 很自然), 同时在类型不对时
-        立刻报错 —— 否则要等到 ``dumps()`` 才炸, 很难定位.
+        保留 ``lyrics.metadata = {"ti": "x"}`` 这种写法, 同时在类型不对时立刻报错.
 
         Raises:
             ProgrammingError: ``value`` 既不是映射, 也不是 ``(key, value)`` 序列.
@@ -514,24 +619,70 @@ class Lyrics(UserList[LyricLine]):
             )
         self._metadata: Metadata = Metadata(value)
 
+    @override
+    def __len__(self) -> int:
+        return len(self._lines)
+
+    @override
+    def __iter__(self) -> Iterator[LyricLine]:
+        return iter(self._lines)
+
+    @override
+    def __reversed__(self) -> Iterator[LyricLine]:
+        return reversed(self._lines)
+
     @overload
     def __getitem__(self, index: SupportsIndex) -> LyricLine: ...
 
     @overload
-    def __getitem__(
-        self,
-        index: slice[SupportsIndex | None, SupportsIndex | None, SupportsIndex | None],
-    ) -> Lyrics: ...
+    def __getitem__(self, index: slice) -> Lyrics: ...
 
     @override
-    def __getitem__(
-        self,
-        index: SupportsIndex
-        | slice[SupportsIndex | None, SupportsIndex | None, SupportsIndex | None],
-    ) -> LyricLine | Lyrics:
+    def __getitem__(self, index: SupportsIndex | slice) -> LyricLine | Lyrics:
         if isinstance(index, slice):
-            return Lyrics(self.data[index], metadata=self.metadata)
-        return self.data[index]
+            return Lyrics(self._lines[index], metadata=self.metadata)
+        return self._lines[index]
+
+    @overload
+    def __setitem__(self, index: SupportsIndex, value: LyricLine) -> None: ...
+
+    @overload
+    def __setitem__(self, index: slice, value: Iterable[LyricLine]) -> None: ...
+
+    def __setitem__(
+        self, index: SupportsIndex | slice, value: LyricLine | Iterable[LyricLine]
+    ) -> None:
+        if isinstance(index, slice):
+            self._lines[index] = self._check_lines(value)
+        else:
+            self._lines[index] = self._check_line(value)
+
+    def __delitem__(self, index: SupportsIndex | slice) -> None:
+        del self._lines[index]
+
+    def append(self, line: LyricLine) -> None:
+        """在末尾追加一行 (存引用, 不自动排序)."""
+        self._lines.append(self._check_line(line))
+
+    def extend(self, lines: Iterable[LyricLine]) -> None:
+        """在末尾依次追加多行 (存引用, 不自动排序)."""
+        self._lines.extend(self._check_lines(lines))
+
+    def insert(self, index: SupportsIndex, line: LyricLine) -> None:
+        """在指定位置插入一行 (存引用, 不自动排序)."""
+        self._lines.insert(index, self._check_line(line))
+
+    def pop(self, index: SupportsIndex = -1) -> LyricLine:
+        """移除并返回指定位置的行."""
+        return self._lines.pop(index)
+
+    def remove(self, line: LyricLine) -> None:
+        """移除首次出现的相等行."""
+        self._lines.remove(line)
+
+    def clear(self) -> None:
+        """清空所有歌词行 (保留 metadata)."""
+        self._lines.clear()
 
     def contains_text(self, needle: str) -> bool:
         """任一行 (含参考行) 的文本是否包含 ``needle``.
@@ -624,6 +775,7 @@ class Lyrics(UserList[LyricLine]):
 
         return query_lines_in_range(self, start_ms, end_ms)
 
+    @override
     def __contains__(self, item: object) -> bool:
         """成员判定: 按**行相等**判定; ``str`` 抛 ``TypeError``.
 
@@ -633,68 +785,35 @@ class Lyrics(UserList[LyricLine]):
         """
         if isinstance(item, str):
             _reject_ambiguous_contains(self)
-        return item in self.data
+        return item in self._lines
 
     @override
     def __eq__(self, other: object) -> bool:
-        """相等性: 两份 :class:`Lyrics` 比行序列 + metadata, 其它类型沿用 ``UserList``.
-
-        Note:
-            ``UserList`` 只看行序列, 于是"仅 metadata 不同"的两份歌词会被判为
-            相等; 这里把 metadata 一并纳入, 相等性才覆盖完整的数据对象. 跨写法的
-            往返检查按行级视图比较, 见 ``docs/design/semantics.md`` 的「往返
-            保真度」. 与普通列表 / 其它 ``UserList`` 比较时仍只比行, 因为它们
-            没有 metadata 可比.
+        """相等性: 两份 :class:`Lyrics` 比行序列 + metadata, 与普通 ``list`` 只比行.
 
         Note:
             metadata 按 :class:`~.metadata.Metadata` 的规则比全部条目, 所以同名
             key 的重复项与标签顺序都算数 (``[ti: A]`` + ``[ar: B]`` 与
-            ``[ar: B]`` + ``[ti: A]`` 不相等) .
+            ``[ar: B]`` + ``[ti: A]`` 不相等).
         """
         if isinstance(other, Lyrics):
-            return self.data == other.data and self.metadata == other.metadata
-        return super().__eq__(other)
+            return self._lines == other._lines and self.metadata == other.metadata
+        if isinstance(other, list):
+            return self._lines == other
+        return NotImplemented
 
-    @override
     def __add__(self, other: object) -> NoReturn:
-        """``a + b`` 不再支持; 用 :meth:`combine` 合并并显式选择是否保留未匹配行.
-
-        0.6.0 移除 ``+`` (与 ``UserList`` 的列表拼接太容易混淆), 直接抛
-        ``TypeError``; 改用 ``combine(other, other_as_refline_only=False)``
-        可保留未匹配行.
-        """
+        """``a + b`` 不支持; 用 :meth:`combine` 合并并显式选择是否保留未匹配行."""
         raise TypeError(
             "`Lyrics +` is removed; use `combine(other, other_as_refline_only=False)`"
         )
 
-    @override
     def __iadd__(self, value: object) -> NoReturn:
-        """``a += b`` 不再支持; 用 :meth:`combine_inplace` 原地合并.
-
-        0.6.0 移除 ``+=``, 直接抛 ``TypeError``, 不再回落到 ``UserList`` 的
-        列表拼接; 改用
-        ``combine_inplace(value, other_as_refline_only=False)``.
-        """
+        """``a += b`` 不支持; 用 :meth:`combine_inplace` 原地合并."""
         raise TypeError(
             "`Lyrics +=` is removed; use "
             "`combine_inplace(value, other_as_refline_only=False)`"
         )
-
-    @override
-    def __radd__(self, other: Any) -> NotImplementedType:
-        return NotImplemented
-
-    @override
-    def __mul__(self, value: SupportsIndex) -> NotImplementedType:
-        return NotImplemented
-
-    @override
-    def __rmul__(self, value: SupportsIndex) -> NotImplementedType:
-        return NotImplemented
-
-    @override
-    def __imul__(self, value: SupportsIndex) -> NotImplementedType:
-        return NotImplemented
 
     def combine_inplace(
         self,
@@ -798,14 +917,20 @@ class Lyrics(UserList[LyricLine]):
 
         return merge_inplace_fn(self, other, options=options)
 
+    def __copy__(self) -> Lyrics:
+        inst = type(self).__new__(type(self))
+        inst._lines = self._lines.copy()
+        inst._metadata = self._metadata.copy()
+        return inst
+
     def copy(self) -> Lyrics:
         return Lyrics(self, metadata=self.metadata)
 
     def add_line(self, line: LyricLine, *, sort: bool = True) -> None:
         """追加一行歌词, 默认顺手保持按 :attr:`~LyricLine.start` 有序.
 
-        :class:`Lyrics` 继承 ``UserList``, 直接 ``append`` / ``insert`` 不会排序也
-        不会校验 (见类文档), 这个方法给出"按时间顺序维护"的安全路径.
+        直接 :meth:`append` / :meth:`insert` 不会自动排序 (见类文档),
+        这个方法给出"按时间顺序维护"的安全路径.
 
         Args:
             line: 要追加的行.
@@ -821,7 +946,7 @@ class Lyrics(UserList[LyricLine]):
         """
         if not isinstance(line, LyricLine):
             raise TypeError(f"add_line expects a LyricLine, got {type(line).__name__}")
-        self.data.append(line)
+        self._lines.append(line)
         if sort:
             self.sort_inplace()
 
@@ -830,13 +955,8 @@ class Lyrics(UserList[LyricLine]):
 
         稳定性有意义: 同一时间戳的多行 (对唱、重复副歌) 保持原有相对顺序, 与解析器
         折叠重复时间戳时的口径一致.
-
-        Note:
-            ``list.sort`` 要求元素可比较, 而 :class:`LyricLine` 是 dataclass 且没开
-            ``order``, 所以 ``lyrics.sort()`` 会抛 ``TypeError``; 按时间排序请用本
-            方法或 :meth:`sorted`.
         """
-        self.data.sort(key=lambda line: line.start)
+        self._lines.sort(key=lambda line: line.start)
 
     def sorted(self) -> Lyrics:
         """返回按 :attr:`~LyricLine.start` 排好序的**副本**, 原对象不动."""

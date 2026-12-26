@@ -172,7 +172,7 @@ def merge_inplace(
             if not opts.other_as_refline_only:
                 new_line = line.copy()
                 appended[line.start] = new_line
-                main.data.append(new_line)
+                main.append(new_line)
             continue
         _, _, index = best
         anchor = main_lines[index]
@@ -182,7 +182,7 @@ def merge_inplace(
         fuzzy_pairs.append((anchor.start, line.start))
 
     # 稳定排序: main 内同 start 的多行保持原有相对顺序.
-    main.data.sort(key=lambda line: line.start)
+    main.sort_inplace()
 
     return MergeReport(
         exact_matches=exact_matches,

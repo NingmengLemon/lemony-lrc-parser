@@ -12,6 +12,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **破坏性**: `Lyrics` 与 `BasicLyricLine` 不再继承 `collections.UserList`,
+  改为实现 `collections.abc.Sequence` 并提供显式变更方法 (`append` / `extend` /
+  `insert` / `pop` / `remove` / `clear` 及下标赋值与删除, 均校验元素类型):
+  - `isinstance(x, UserList)` 与 `isinstance(x, MutableSequence)` 变为 `False`,
+    不再暴露 `.data` 属性或不可用的 `.sort()` 方法.
+  - `*` / `<` 等无意义运算符自然抛 `TypeError`, 无需再在 `pyproject.toml` 里
+    全局忽略 `ty` 的 `invalid-method-override` 规则.
+
 ## [0.6.1] — 2026-12-26
 
 补丁版本: 修复库日志默认行为、字幕 BOM 解析与若干参数校验细节, 并完成 0.6.x
