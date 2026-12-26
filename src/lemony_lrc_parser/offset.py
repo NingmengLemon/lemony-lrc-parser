@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from typing import Literal
 
 from ._utils import parse_signed_int
-from .exceptions import InvalidLyricsError, ProgrammingError
+from .exceptions import InvalidLyricsError, ProgrammingError, TimestampUnderflowError
 from .models import BasicLyricLine, Lyrics
 
 #: ``[offset:]`` 正值的方向语义:
@@ -77,7 +77,7 @@ def apply_metadata_offset(
         raise InvalidLyricsError(f"Invalid metadata.offset value: {raw_offset!r}")
 
     delta = -offset_ms if positive_means == "earlier" else offset_ms
-    shifted = lyrics.apply_delta(delta)
+    shifted = _shift_lyrics(lyrics, delta)
     if clear_metadata:
         del shifted.metadata["offset"]
     return shifted
@@ -91,6 +91,26 @@ def max_timestamp(lyrics: Lyrics) -> int | None:
 def min_timestamp(lyrics: Lyrics) -> int | None:
     """获取所有时间戳中的最小值; 歌词不含时间戳时返回 ``None``."""
     return min(iter_all_timestamps(lyrics), default=None)
+
+
+def _shift_lyrics(lyrics: Lyrics, ms: int) -> Lyrics:
+    """深拷贝 ``lyrics`` 并应用时间偏移 ``ms``, 供 :meth:`Lyrics.apply_delta` 调用."""
+    if isinstance(ms, bool) or not isinstance(ms, int):
+        raise ProgrammingError(f"delta must be an int, got {type(ms).__name__}")
+
+    if ms == 0:
+        return lyrics.copy()
+
+    # 先做下溢检测, 避免异常路径上的拷贝浪费
+    min_time = min_timestamp(lyrics)
+    if min_time is not None and min_time + ms < 0:
+        raise TimestampUnderflowError(
+            f"Applying offset={ms}ms would make minimum timestamp {min_time}ms negative"
+        )
+
+    result = lyrics.copy()
+    apply_delta(result, ms)
+    return result
 
 
 def apply_delta(lyrics: Lyrics, delta: int) -> None:

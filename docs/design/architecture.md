@@ -4,7 +4,7 @@
 
 | 模块 | 职责 |
 | --- | --- |
-| `models.py` | 数据模型 `LyricToken` / `BasicLyricLine` / `LyricLine` / `Lyrics`，以及各种选项 dataclass；搜索与范围查询委托给 `query.py`，合并委托给 `merge.py` |
+| `models/` | 数据模型子包：`options.py`（选项 dataclass）、`line.py`（`LyricToken` / `BasicLyricLine` / `LyricLine`）、`lyrics.py`（`Lyrics` 聚合入口）；`__init__.py` 重导出全部公开符号，搜索与范围查询委托给 `query.py`，合并委托给 `merge.py`，偏移委托给 `offset.py` |
 | `query.py` | 文本与时间范围查询：`contains_text` / `find_text` / `find_regex` / `contains_regex` / `lines_in_range` |
 | `merge.py` | 歌词合并：精确/模糊匹配、`MergeOptions` / `MergeReport` |
 | `metadata.py` | `Metadata`：有序、同名可重复的 ID 标签容器 |
@@ -27,8 +27,8 @@
 `Lyrics` 实现 `collections.abc.Sequence[LyricLine]`（私有 `_lines` 列表，
 `BasicLyricLine` 同理实现 `Sequence[LyricToken]`），同时承担面向对象的 API
 入口：`loads` / `dumps`、`validate`、`combine`、`apply_delta`、`to_srt` 等都在
-它身上。这些方法通过函数级延迟导入委托给各自模块，`models.py` 只放入口，不放
-实现。
+它身上。这些方法通过函数级延迟导入委托给各自模块，`models/lyrics.py` 只放入口，
+不放实现。
 
 这是有意的取舍：用一个对象拿到全部高频操作，代价是 `Lyrics` 的方法面会变宽。
 控制办法是只把高频、直觉上属于歌词对象的能力挂成方法，低频的工具型能力做成

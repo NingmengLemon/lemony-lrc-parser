@@ -1,20 +1,16 @@
-"""数据模型.
-
-定义 LRC 歌词的核心数据结构: :class:`LyricToken`、:class:`LyricLine` 和
-作为顶层容器的 :class:`Lyrics`.
+"""顶层歌词容器与聚合入口 (:class:`Lyrics`).
 
 本模块采用**充血模型**: :class:`Lyrics` 除承载数据外, 还聚合了解析、序列化、
-字幕互转与时间偏移等操作方法. 这些操作的具体实现分散在 :mod:`.parser`、
-:mod:`.serializer`、:mod:`.subtitle`、:mod:`.offset` 中, 由 :class:`Lyrics`
-的方法通过函数级延迟导入委托调用. 因此 :mod:`.models` 是整个包的**聚合层**,
-而非单纯的数据层——这是有意的取舍, 换取更易用的面向对象 API.
+字幕互转、查询、合并、校验与时间偏移等操作方法. 这些操作的具体实现分散在
+:mod:`~.parser`、:mod:`~.serializer`、:mod:`~.subtitle`、:mod:`~.query`、
+:mod:`~.merge`、:mod:`~.validation`、:mod:`~.offset` 中, 由 :class:`Lyrics`
+的方法通过函数级延迟导入委托调用.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -27,62 +23,20 @@ from typing import (
 
 from typing_extensions import override
 
-from ._utils import DC_SLOTS
-from .exceptions import ProgrammingError, TimestampUnderflowError
-from .metadata import COMMON_METADATA_KEYS, Metadata, MetadataDict, MetadataKey
-from .style import LineEnding
+from ..exceptions import ProgrammingError
+from ..metadata import Metadata
+from .line import LyricLine, LyricLineDict, _reject_ambiguous_contains
+from .options import ParseOptions, SerializationOptions, SubtitleOptions
 
 if TYPE_CHECKING:
-    from .merge import MergeOptions, MergeReport
-    from .offset import OffsetPositiveMeans
-    from .validation import ValidationIssue, ValidationOptions
+    from ..merge import MergeOptions, MergeReport
+    from ..offset import OffsetPositiveMeans
+    from ..validation import ValidationIssue, ValidationOptions
 
 __all__ = [
-    "BasicLyricLine",
-    "LyricLine",
-    "LyricToken",
     "Lyrics",
-    "ParseOptions",
-    "SerializationOptions",
-    "SubtitleOptions",
-    "LyricTokenDict",
-    "LyricLineDict",
     "LyricsDict",
-    "Metadata",
-    "MetadataDict",
-    "MetadataKey",
-    "COMMON_METADATA_KEYS",
 ]
-
-
-def _reject_ambiguous_contains(owner: object) -> NoReturn:
-    """拒绝 ``str in <owner>`` 这类歧义用法.
-
-    ``in`` 在这些模型上历史语义各不相同 (子串 / 词元相等 / 行相等), 用户很容易
-    误读, 所以统一抛 ``TypeError``, 引导到显式的 ``contains_text()`` /
-    ``find_text()``.
-    """
-    name = type(owner).__name__
-    raise TypeError(
-        f"`str in {name}` is ambiguous; use `{name}.contains_text()` for text lookup"
-    )
-
-
-class LyricTokenDict(TypedDict):
-    """:meth:`LyricToken.to_dict` 的返回结构."""
-
-    start: int | None
-    end: int | None
-    content: str
-
-
-class LyricLineDict(TypedDict):
-    """:meth:`LyricLine.to_dict` 的返回结构."""
-
-    start: int
-    end: int | None
-    content: list[LyricTokenDict]
-    reference_lines: list[list[LyricTokenDict]]
 
 
 class LyricsDict(TypedDict):
@@ -90,449 +44,6 @@ class LyricsDict(TypedDict):
 
     metadata: dict[str, str]
     lines: list[LyricLineDict]
-
-
-@dataclass
-class ParseOptions:
-    """解析选项.
-
-    Attributes:
-        fill_implicit_line_end: 若为 ``True``, 则当某行没有显式结束时间时,
-            自动用下一行的开始时间作为其结束时间.
-        line_filter: 黑名单过滤. 正则表达式: 传入字符串会在
-            :meth:`__post_init__` 中被 :func:`re.compile` 编译, 之后用
-            ``pattern.search`` 匹配行文本. 匹配到的行在解析时会被丢弃.
-            ``None`` 表示不过滤. 若需精确子串匹配, 请使用 :func:`re.escape`.
-        strict: 严格模式. 若为 ``True``, 解析器不得不丢掉文件里的正文或逐字时间时,
-            当场抛 :class:`.exceptions.InvalidLyricsError` (带 ``line_no`` /
-            ``raw_line``). 触发的代码见 :data:`.report.STRICT_ERROR_CODES`;
-            ``line_filter`` 丢掉的行不算 (那是调用方自己要求的), 补不上的结束标记
-            也不算 (只丢一个时间点).
-            metadata key 与 ``offset`` 的问题也不走这里 —— 它们不影响解析结果,
-            归 :meth:`Lyrics.validate`. 默认 ``False``: 真实世界的 LRC 很野,
-            默认宽松才兼容.
-        keep_empty_lines: 是否将方括号空正文行 (如 ``[00:20.82]``) 保留为空歌词行.
-            默认 ``False``, 按 SPL 读作上一行的纯结束标记; 设为 ``True`` 时保留为
-            空正文 ``LyricLine`` (不写上一行的 ``end``, 也不当参考行锚点或同时间戳
-            歌词的宿主).
-    """
-
-    fill_implicit_line_end: bool = False
-    line_filter: str | re.Pattern[str] | None = None
-    strict: bool = False
-    keep_empty_lines: bool = False
-
-    def __post_init__(self) -> None:
-        """把字符串形式的 ``line_filter`` 统一编译为正则."""
-        if isinstance(self.line_filter, str):
-            self.line_filter = re.compile(self.line_filter)
-
-
-@dataclass
-class SerializationOptions:
-    """序列化选项.
-
-    Attributes:
-        with_metadata: 是否输出 metadata 段.
-        use_bracket_for_byword_tag: 逐字标签使用 ``[...]`` 而非 ``<...>``. 在 foobar2000 等老式播放器上可能会有用.
-            **该选项不保证往返**: 若某行首个词元的开始时间与行首时间不同, 写出的
-            ``[start][word]正文`` 与重复行简写同形. 后面还有逐字或行尾标签时读回
-            一行, 行首多一个零文本词元 (记 debug); 否则读回两行、正文重复 (记
-            warning). 选了这个模式就是接受了这个上限, 写法不会替你改成尖括号.
-        line_tag_decimal_length: 行标签毫秒位数 (默认 3), 使用更小的值会损失精度.
-        word_tag_decimal_length: 逐字标签毫秒位数 (默认 3), 使用更小的值会损失精度.
-        line_separator: 行间分隔字符串 (默认 ``"\\n"`` 表示行间插入空行).
-            设为 ``""`` 可省去空行. 其中的换行同样按 ``line_ending`` 写出.
-        line_ending: 行尾, ``"lf"`` (默认) 或 ``"crlf"``. 与平台无关: 同一份歌词在
-            任何系统上 ``dumps()`` 都得到同一个字符串. 要沿用源文件的风格, 用
-            :func:`~.style.detect_line_ending` 或 ``ParseReport.line_ending`` 探测后
-            显式传进来.
-
-            Note:
-                选 ``"crlf"`` 时, 写文件要用 ``newline=""`` 或二进制模式. Python 的
-                文本模式在 Windows 上会把每个 ``\\n`` 再转成 ``\\r\\n``, 结果是
-                ``\\r\\r\\n``. 反过来说, 默认的 ``"lf"`` 配文本模式写文件, 在
-                Windows 上得到的就是 CRLF.
-    """
-
-    with_metadata: bool = True
-    use_bracket_for_byword_tag: bool = False
-    line_tag_decimal_length: int = 3
-    word_tag_decimal_length: int = 3
-    line_separator: str = "\n"
-    line_ending: LineEnding = "lf"
-
-    def __post_init__(self) -> None:
-        """校验参数合法性."""
-        from .timetag import MAX_TAIL_DIGITS, MIN_TAIL_DIGITS
-
-        if self.line_ending not in ("lf", "crlf"):
-            raise ProgrammingError(
-                f"line_ending must be 'lf' or 'crlf', got {self.line_ending!r}"
-            )
-
-        for f in ("line_tag_decimal_length", "word_tag_decimal_length"):
-            val = getattr(self, f)
-            if not MIN_TAIL_DIGITS <= val <= MAX_TAIL_DIGITS:
-                raise ProgrammingError(
-                    f"{f} must be between {MIN_TAIL_DIGITS} and {MAX_TAIL_DIGITS}, got {val}"
-                )
-
-
-@dataclass
-class SubtitleOptions:
-    """字幕 (SRT / WebVTT) 转换选项.
-
-    仅在 :class:`Lyrics` 与字幕格式互转时使用, 见 :mod:`.subtitle`.
-
-    Attributes:
-        fill_end_from_next: 当某行缺少结束时间时, 是否用下一行的开始时间
-            作为其结束时间. 为 ``False`` 或已是最后一行时, 改用
-            ``start + default_duration_ms``.
-        default_duration_ms: 无法推断结束时间时使用的默认时长 (毫秒).
-            也用于修正 ``end <= start`` 的非法区间.
-        include_reference_lines: 导出字幕时是否把参考行 (翻译/音译) 作为
-            cue 内的附加文本行一并输出.
-    """
-
-    fill_end_from_next: bool = True
-    default_duration_ms: int = 5000
-    include_reference_lines: bool = True
-
-    def __post_init__(self) -> None:
-        """校验参数合法性."""
-        if self.default_duration_ms <= 0:
-            raise ProgrammingError(
-                f"default_duration_ms must be positive, got {self.default_duration_ms}"
-            )
-
-
-@dataclass(**DC_SLOTS)
-class LyricToken:
-    """一个歌词词元 (可以是一个字、一个词, 或整行纯文本) .
-
-    Attributes:
-        content: 词元的文本内容.
-        start: 开始时间 (毫秒) , 未知时为 ``None``.
-        end: 结束时间 (毫秒) , 未知时为 ``None``.
-    """
-
-    content: str = ""
-    start: int | None = None
-    end: int | None = None
-
-    def __str__(self) -> str:
-        return self.content
-
-    def contains_text(self, needle: str) -> bool:
-        """词元文本是否包含 ``needle`` (子串判定, 区分大小写)."""
-        return needle in self.content
-
-    def __contains__(self, key: object) -> bool:
-        """成员判定: ``str`` 抛 ``TypeError``, 其它类型恒为 ``False``.
-
-        Note:
-            ``in`` 既可能被理解成"文本包含"也可能被理解成"词元相等"; 文本查找
-            请用 :meth:`contains_text`.
-        """
-        if isinstance(key, str):
-            _reject_ambiguous_contains(self)
-        return False
-
-    def copy(self) -> LyricToken:
-        return LyricToken(content=self.content, start=self.start, end=self.end)
-
-    def __repr__(self) -> str:
-        """紧凑 repr: 正文按位置给, 省掉逐字行里重复出现的 ``content=``.
-
-        Note:
-            这是给调试看的, 不追求可 ``eval()`` (与 :class:`LyricLine` /
-            :class:`Lyrics` 的口径一致).
-        """
-        return f"LyricToken({self.content!r}, start={self.start!r}, end={self.end!r})"
-
-    def to_dict(self) -> LyricTokenDict:
-        return LyricTokenDict(content=self.content, start=self.start, end=self.end)
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> LyricToken:
-        return cls(
-            content=data.get("content", ""),
-            start=data["start"],
-            end=data.get("end"),
-        )
-
-
-class BasicLyricLine(Sequence[LyricToken]):
-    """一行歌词主体 (由若干 :class:`LyricToken` 组成的线性序列) .
-
-    对于单段整行歌词, 此序列长度通常为 1; 对于逐字歌词, 长度为各词元数量.
-
-    Note:
-        文本查找请用 :meth:`contains_text` (子串判定) 或
-        :meth:`LyricLine.contains_text`; ``"xxx" in line`` 会抛
-        :class:`TypeError` —— 同一个 ``in`` 在不同模型上语义不一致, 容易误读.
-
-    Note:
-        构造函数与切片会**深拷贝**词元; 而 :meth:`append` / :meth:`extend` /
-        :meth:`insert` / 下标赋值存**引用**.
-    """
-
-    __slots__ = ("_tokens",)
-
-    def __init__(self, tokens: Iterable[LyricToken] | None = None) -> None:
-        self._tokens: list[LyricToken] = (
-            [t.copy() for t in self._check_tokens(tokens)] if tokens is not None else []
-        )
-
-    @staticmethod
-    def _check_token(token: object) -> LyricToken:
-        if not isinstance(token, LyricToken):
-            raise TypeError(f"expected a LyricToken, got {type(token).__name__}")
-        return token
-
-    @classmethod
-    def _check_tokens(cls, tokens: object) -> list[LyricToken]:
-        if isinstance(tokens, (str, bytes, LyricToken)) or not isinstance(
-            tokens, Iterable
-        ):
-            raise TypeError(
-                f"expected an iterable of LyricToken, got {type(tokens).__name__}"
-            )
-        return [cls._check_token(t) for t in tokens]
-
-    @override
-    def __len__(self) -> int:
-        return len(self._tokens)
-
-    @override
-    def __iter__(self) -> Iterator[LyricToken]:
-        return iter(self._tokens)
-
-    @override
-    def __reversed__(self) -> Iterator[LyricToken]:
-        return reversed(self._tokens)
-
-    @overload
-    def __getitem__(self, index: SupportsIndex) -> LyricToken: ...
-
-    @overload
-    def __getitem__(self, index: slice) -> BasicLyricLine: ...
-
-    @override
-    def __getitem__(self, index: SupportsIndex | slice) -> LyricToken | BasicLyricLine:
-        if isinstance(index, slice):
-            return BasicLyricLine(self._tokens[index])
-        return self._tokens[index]
-
-    @overload
-    def __setitem__(self, index: SupportsIndex, value: LyricToken) -> None: ...
-
-    @overload
-    def __setitem__(self, index: slice, value: Iterable[LyricToken]) -> None: ...
-
-    def __setitem__(
-        self, index: SupportsIndex | slice, value: LyricToken | Iterable[LyricToken]
-    ) -> None:
-        if isinstance(index, slice):
-            self._tokens[index] = self._check_tokens(value)
-        else:
-            self._tokens[index] = self._check_token(value)
-
-    def __delitem__(self, index: SupportsIndex | slice) -> None:
-        del self._tokens[index]
-
-    def append(self, token: LyricToken) -> None:
-        """在末尾追加一个词元 (存引用)."""
-        self._tokens.append(self._check_token(token))
-
-    def extend(self, tokens: Iterable[LyricToken]) -> None:
-        """在末尾依次追加多个词元 (存引用)."""
-        self._tokens.extend(self._check_tokens(tokens))
-
-    def insert(self, index: SupportsIndex, token: LyricToken) -> None:
-        """在指定位置插入一个词元 (存引用)."""
-        self._tokens.insert(index, self._check_token(token))
-
-    def pop(self, index: SupportsIndex = -1) -> LyricToken:
-        """移除并返回指定位置的词元."""
-        return self._tokens.pop(index)
-
-    def remove(self, token: LyricToken) -> None:
-        """移除首次出现的相等词元."""
-        self._tokens.remove(token)
-
-    def clear(self) -> None:
-        """清空所有词元."""
-        self._tokens.clear()
-
-    def contains_text(self, needle: str) -> bool:
-        """本行文本是否包含 ``needle`` (子串判定, 区分大小写)."""
-        return needle in self.text
-
-    @override
-    def __contains__(self, item: object) -> bool:
-        """成员判定: ``str`` 抛 ``TypeError``, 其它类型按词元相等判定.
-
-        Note:
-            ``in`` 在文本和词元之间有歧义; 文本查找请用 :meth:`contains_text`.
-        """
-        if isinstance(item, str):
-            _reject_ambiguous_contains(self)
-        return item in self._tokens
-
-    @override
-    def __eq__(self, other: object) -> bool:
-        if isinstance(other, BasicLyricLine):
-            return self._tokens == other._tokens
-        if isinstance(other, list):
-            return self._tokens == other
-        return NotImplemented
-
-    def __repr__(self) -> str:
-        return f"BasicLyricLine({self._tokens!r})"
-
-    def __str__(self) -> str:
-        return self.text
-
-    @property
-    def text(self) -> str:
-        return "".join(token.content for token in self._tokens)
-
-    def __copy__(self) -> BasicLyricLine:
-        inst = type(self).__new__(type(self))
-        inst._tokens = self._tokens.copy()
-        return inst
-
-    def copy(self) -> BasicLyricLine:
-        return BasicLyricLine(self._tokens)
-
-    def to_dict(self) -> list[LyricTokenDict]:
-        return [token.to_dict() for token in self._tokens]
-
-    @classmethod
-    def from_dict(cls, data: Sequence[Mapping[str, Any]]) -> BasicLyricLine:
-        return BasicLyricLine([LyricToken.from_dict(token_data) for token_data in data])
-
-
-@dataclass(**DC_SLOTS)
-class LyricLine:
-    """一行歌词.
-
-    Attributes:
-        start: 行开始时间 (毫秒) .
-        end: 行结束时间 (毫秒) .
-        content: 主语言行内容, 见 :class:`BasicLyricLine`.
-        reference_lines: 参考行列表, 常用于存放翻译/音译等辅助行.
-    """
-
-    start: int
-    end: int | None = None
-    content: BasicLyricLine = field(default_factory=BasicLyricLine)
-    reference_lines: list[BasicLyricLine] = field(default_factory=list)
-
-    def __post_init__(self) -> None:
-        if self.start is None:
-            # 调用方编程错误, 按 exceptions.py 的约定使用 ProgrammingError
-            raise ProgrammingError("LyricLine.start cannot be None")
-
-    def copy(self) -> LyricLine:
-        return LyricLine(
-            start=self.start,
-            end=self.end,
-            content=self.content.copy(),
-            reference_lines=[rl.copy() for rl in self.reference_lines],
-        )
-
-    @property
-    def text(self) -> str:
-        return self.content.text
-
-    @property
-    def duration(self) -> int | None:
-        """本行时长 (毫秒); ``end`` 未知时为 ``None``.
-
-        Note:
-            LRC 的行尾时间是可选的, 所以 ``None`` 是常态而不是异常. 需要"持续到
-            下一行开始"的语义时用 :class:`ParseOptions` 的
-            ``fill_implicit_line_end``, 或导出字幕时交给
-            :class:`SubtitleOptions` 推断 (见 :mod:`.subtitle`).
-        """
-        return None if self.end is None else self.end - self.start
-
-    def __len__(self) -> int:
-        return len(self.content)
-
-    def __repr__(self) -> str:
-        """紧凑 repr: 正文 + 时间范围, 不铺开逐字词元与参考行.
-
-        Note:
-            调试用, 不追求可 ``eval()``. 要逐字词元请看 ``line.content``, 要参考行
-            请看 ``line.reference_lines`` —— 铺开它们会让逐字行与带翻译的行变得极长
-            (这是这个 repr 存在的理由).
-        """
-        refs = f", refs={len(self.reference_lines)}" if self.reference_lines else ""
-        return (
-            f"LyricLine(start={self.start}, end={self.end}, text={self.text!r}{refs})"
-        )
-
-    def __iter__(self) -> Iterator[LyricToken]:
-        return iter(self.content)
-
-    def contains_text(
-        self, needle: str, *, include_reference_lines: bool = False
-    ) -> bool:
-        """本行文本是否包含 ``needle`` (子串判定, 区分大小写).
-
-        Args:
-            needle: 要查找的子串.
-            include_reference_lines: 为 ``True`` 时一并搜索参考行 (翻译/音译).
-                默认只搜主行, 与 :attr:`text` 的口径一致
-                (:meth:`Lyrics.contains_text` 默认搜全部).
-        """
-        if self.content.contains_text(needle):
-            return True
-        return include_reference_lines and any(
-            ref.contains_text(needle) for ref in self.reference_lines
-        )
-
-    def __contains__(self, item: object) -> bool:
-        """成员判定: 按**词元相等**判定; ``str`` 抛 ``TypeError``.
-
-        ``LyricLine`` 只迭代词元, 所以 ``"hello" in line`` 没有合理语义;
-        文本查找请用 :meth:`contains_text`.
-        """
-        if isinstance(item, str):
-            _reject_ambiguous_contains(self)
-        return any(token == item for token in self.content)
-
-    @overload
-    def __getitem__(self, index: int) -> LyricToken: ...
-
-    @overload
-    def __getitem__(self, index: slice) -> BasicLyricLine: ...
-
-    def __getitem__(self, index: int | slice) -> LyricToken | BasicLyricLine:
-        return self.content[index]
-
-    def to_dict(self) -> LyricLineDict:
-        return LyricLineDict(
-            start=self.start,
-            end=self.end,
-            content=self.content.to_dict(),
-            reference_lines=[rl.to_dict() for rl in self.reference_lines],
-        )
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> LyricLine:
-        return cls(
-            start=data["start"],
-            end=data.get("end"),
-            content=BasicLyricLine.from_dict(data["content"]),
-            reference_lines=[
-                BasicLyricLine.from_dict(rl) for rl in data.get("reference_lines", [])
-            ],
-        )
 
 
 class Lyrics(Sequence[LyricLine]):
@@ -564,7 +75,8 @@ class Lyrics(Sequence[LyricLine]):
         metadata: 元数据键值对 (如 ``ti``、``ar``、``offset`` 等) , 类型是
             :class:`~.metadata.Metadata` —— 有序、**同名可重复**的映射, 而不是
             裸 ``dict`` (``[ti: A]`` 与 ``[ti: B]`` 都会留下) . 常见 key 的类型
-            提示见 :data:`MetadataKey` / :class:`MetadataDict` (库不限制 key 集合) .
+            提示见 :data:`~.metadata.MetadataKey` / :class:`~.metadata.MetadataDict`
+            (库不限制 key 集合) .
     """
 
     __slots__ = ("_lines", "_metadata")
@@ -697,7 +209,7 @@ class Lyrics(Sequence[LyricLine]):
         ``"xxx" in lyrics`` 会抛 :class:`TypeError`; 文本查找用
         :meth:`contains_text` / :meth:`find_text`.
         """
-        from .query import contains_text as query_contains_text
+        from ..query import contains_text as query_contains_text
 
         return query_contains_text(self, needle)
 
@@ -711,7 +223,7 @@ class Lyrics(Sequence[LyricLine]):
             命中的行 (行对象本身, 不是文本), 按现有顺序; 未命中时为 ``[]``.
             用于替换 ``[line for line in lyrics if "xxx" in line.text]`` 这类写法.
         """
-        from .query import find_text as query_find_text
+        from ..query import find_text as query_find_text
 
         return query_find_text(self, needle)
 
@@ -746,7 +258,7 @@ class Lyrics(Sequence[LyricLine]):
             忽略大小写不是单独的参数, 传 ``re.compile(..., re.IGNORECASE)`` 即可 ——
             这样也避免了"同一个方法参数越加越多".
         """
-        from .query import find_regex as query_find_regex
+        from ..query import find_regex as query_find_regex
 
         return query_find_regex(
             self, pattern, include_reference_lines=include_reference_lines
@@ -777,7 +289,7 @@ class Lyrics(Sequence[LyricLine]):
         Raises:
             ProgrammingError: ``end_ms < start_ms``.
         """
-        from .query import lines_in_range as query_lines_in_range
+        from ..query import lines_in_range as query_lines_in_range
 
         return query_lines_in_range(self, start_ms, end_ms)
 
@@ -833,7 +345,7 @@ class Lyrics(Sequence[LyricLine]):
             TypeError: ``other`` 不是 :class:`Lyrics` 或 ``LyricLine``
                 可迭代对象, 或其中混有非 :class:`LyricLine` 元素.
         """
-        from .merge import MergeOptions, merge_inplace
+        from ..merge import MergeOptions, merge_inplace
 
         merge_inplace(
             self,
@@ -867,8 +379,8 @@ class Lyrics(Sequence[LyricLine]):
             TypeError: ``other`` 不是 :class:`Lyrics` 或 ``LyricLine``
                 可迭代对象 (如传入单个 ``LyricLine`` / 字符串 / ``dict``) .
         """
-        from .merge import MergeOptions
-        from .merge import merge as merge_lyrics
+        from ..merge import MergeOptions
+        from ..merge import merge as merge_lyrics
 
         return merge_lyrics(
             self,
@@ -897,7 +409,7 @@ class Lyrics(Sequence[LyricLine]):
         Note:
             需要精确/模糊匹配统计时用 :meth:`merge_with_report`.
         """
-        from .merge import merge as merge_lyrics
+        from ..merge import merge as merge_lyrics
 
         return merge_lyrics(self, other, options=options)
 
@@ -908,7 +420,7 @@ class Lyrics(Sequence[LyricLine]):
         options: MergeOptions | None = None,
     ) -> tuple[Lyrics, MergeReport]:
         """同 :meth:`merge`, 同时返回 :class:`MergeReport`."""
-        from .merge import merge_with_report as merge_with_report_fn
+        from ..merge import merge_with_report as merge_with_report_fn
 
         return merge_with_report_fn(self, other, options=options)
 
@@ -919,7 +431,7 @@ class Lyrics(Sequence[LyricLine]):
         options: MergeOptions | None = None,
     ) -> MergeReport:
         """原地版 :meth:`merge`, 返回合并报告."""
-        from .merge import merge_inplace as merge_inplace_fn
+        from ..merge import merge_inplace as merge_inplace_fn
 
         return merge_inplace_fn(self, other, options=options)
 
@@ -1000,7 +512,7 @@ class Lyrics(Sequence[LyricLine]):
             s: LRC 源文本.
             options: 解析选项.
         """
-        from .parser import parse_lrc
+        from ..parser import parse_lrc
 
         return parse_lrc(s, options=options)
 
@@ -1010,7 +522,7 @@ class Lyrics(Sequence[LyricLine]):
         Args:
             options: 序列化选项.
         """
-        from .serializer import dump_lrc
+        from ..serializer import dump_lrc
 
         return dump_lrc(self, options=options)
 
@@ -1020,7 +532,7 @@ class Lyrics(Sequence[LyricLine]):
         Args:
             options: 字幕转换选项.
         """
-        from .subtitle import dump_srt
+        from ..subtitle import dump_srt
 
         return dump_srt(self, options=options)
 
@@ -1030,7 +542,7 @@ class Lyrics(Sequence[LyricLine]):
         Args:
             options: 字幕转换选项.
         """
-        from .subtitle import dump_webvtt
+        from ..subtitle import dump_webvtt
 
         return dump_webvtt(self, options=options)
 
@@ -1041,7 +553,7 @@ class Lyrics(Sequence[LyricLine]):
         Args:
             s: SRT 源文本.
         """
-        from .subtitle import parse_srt
+        from ..subtitle import parse_srt
 
         return parse_srt(s)
 
@@ -1052,7 +564,7 @@ class Lyrics(Sequence[LyricLine]):
         Args:
             s: WebVTT 源文本.
         """
-        from .subtitle import parse_webvtt
+        from ..subtitle import parse_webvtt
 
         return parse_webvtt(s)
 
@@ -1064,8 +576,9 @@ class Lyrics(Sequence[LyricLine]):
 
         这里的 ms 直接加在时间戳上, 所以用了 delta 这个词而不是 offset.
 
-        若偏移后存在任何时间戳 < 0, 直接抛出 :class:`TimestampUnderflowError`,
-        由调用方自行处理 (例如先从 ``metadata.offset`` 读取值再传入).
+        若偏移后存在任何时间戳 < 0, 直接抛出
+        :class:`~.exceptions.TimestampUnderflowError`, 由调用方自行处理
+        (例如先从 ``metadata.offset`` 读取值再传入).
 
         Args:
             ms: 要加到每个时间戳上的毫秒数.
@@ -1077,27 +590,9 @@ class Lyrics(Sequence[LyricLine]):
             ProgrammingError: ``ms`` 不是整数 (含 ``bool``).
             TimestampUnderflowError: 偏移后会导致某个时间戳变为负数.
         """
-        from .offset import apply_delta, iter_all_timestamps
+        from ..offset import _shift_lyrics
 
-        if isinstance(ms, bool) or not isinstance(ms, int):
-            raise ProgrammingError(f"delta must be an int, got {type(ms).__name__}")
-
-        if ms == 0:
-            return self.copy()
-
-        # 先做下溢检测, 避免异常路径上的 deepcopy 浪费
-        all_times = list(iter_all_timestamps(self))
-        if all_times:
-            min_time = min(all_times)
-            if min_time + ms < 0:
-                raise TimestampUnderflowError(
-                    f"Applying offset={ms}ms would make minimum "
-                    f"timestamp {min_time}ms negative"
-                )
-
-        result = self.copy()
-        apply_delta(result, ms)
-        return result
+        return _shift_lyrics(self, ms)
 
     def apply_metadata_offset(
         self,
@@ -1124,7 +619,7 @@ class Lyrics(Sequence[LyricLine]):
             InvalidLyricsError: ``metadata["offset"]`` 不是合法整数.
             TimestampUnderflowError: 偏移后会导致某个时间戳变为负数.
         """
-        from .offset import apply_metadata_offset as apply_metadata_offset_fn
+        from ..offset import apply_metadata_offset as apply_metadata_offset_fn
 
         return apply_metadata_offset_fn(
             self,
@@ -1177,13 +672,13 @@ class Lyrics(Sequence[LyricLine]):
             options: 验证选项. ``strict=True`` 时遇到 error 级别问题
                 会抛出 :class:`~.exceptions.InvalidLyricsError`.
         """
-        from .validation import validate_lyrics
+        from ..validation import validate_lyrics
 
         issues = validate_lyrics(self)
         if options and options.strict:
             errors = [i for i in issues if i.severity == "error"]
             if errors:
-                from .exceptions import InvalidLyricsError
+                from ..exceptions import InvalidLyricsError
 
                 raise InvalidLyricsError(
                     f"Validation failed with {len(errors)} error(s): "

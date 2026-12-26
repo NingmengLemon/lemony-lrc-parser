@@ -46,6 +46,9 @@
     不再暴露 `.data` 属性或不可用的 `.sort()` 方法.
   - `*` / `<` 等无意义运算符自然抛 `TypeError`, 无需再在 `pyproject.toml` 里
     全局忽略 `ty` 的 `invalid-method-override` 规则.
+- `models.py` 拆分为 `models/` 子包 (`options.py` / `line.py` / `lyrics.py`),
+  `Lyrics.apply_delta()` 的校验与下溢检测下沉到 `offset.py`;
+  `lemony_lrc_parser` 与 `lemony_lrc_parser.models` 的公开导入路径保持不变.
 
 ### Tooling
 
