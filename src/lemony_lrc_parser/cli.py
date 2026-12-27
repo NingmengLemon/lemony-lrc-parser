@@ -72,6 +72,12 @@ def _resolve_args(args: list[str] | None = None) -> argparse.Namespace:
         default="keep",
         help=("输出的行尾. keep (默认) 沿用输入文件的行尾; 输入混用或没有换行时用 lf."),
     )
+    p_off.add_argument(
+        "--on-underflow",
+        choices=("raise", "clamp"),
+        default="raise",
+        help="时间戳下溢时的处理策略: raise (默认) 报错, clamp 截断到 00:00.000.",
+    )
 
     # ---- to-srt ----
     p_srt = sub.add_parser("to-srt", help="转换为 SRT 字幕")
@@ -208,7 +214,7 @@ def main(args: list[str] | None = None) -> int:
             return 1
         lyrics, source = loaded
         try:
-            shifted = lyrics.apply_delta(ns.delta)
+            shifted = lyrics.apply_delta(ns.delta, on_underflow=ns.on_underflow)
         # CLI 边界刻意宽捕获: 任何异常都转成 stderr 提示 + 退出码 1,
         # 不把 traceback 甩给终端用户.
         except Exception as exc:

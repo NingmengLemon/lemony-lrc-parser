@@ -56,8 +56,10 @@ LRC 没有官方规范，下面每一条都是在"保真 / 易用 / 与其它实
 - 现象：真实文件里可能有 `start` 递减的行（语料 0 例，历史上见过），以及
   应用 offset 后变负的时间戳。
 - 选择：解析端照原样保留，`validate()` 报告（`unsorted` 是 error，
-  `duplicate-start` 是 warning）。`apply_delta()` 遇到下溢抛
-  `TimestampUnderflowError`。
+  `duplicate-start` 是 warning）。`apply_delta()` 与
+  `apply_metadata_offset()` 遇到下溢默认（`on_underflow="raise"`）抛
+  `TimestampUnderflowError`；传 `on_underflow="clamp"` 时将下溢时间戳截断到
+  `0`，并将原本有效但因截断退化到 `end <= start` 的行/词元 `end` 清为 `None`。
 
 ## 逐字标记
 

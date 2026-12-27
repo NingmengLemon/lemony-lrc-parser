@@ -12,6 +12,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Lyrics.apply_delta()`、`Lyrics.apply_metadata_offset()` 与顶层
+  `apply_metadata_offset()` 新增关键字参数 `on_underflow: UnderflowPolicy`
+  (`"raise"` | `"clamp"`, 默认 `"raise"`), CLI `offset` 同步新增
+  `--on-underflow {raise,clamp}`: 传入 `"clamp"` 时将下溢时间戳截断到 `0`
+  (适配把作词/作曲等信息写在 `[00:00.000]` 的曲库), 并把因截断退化到
+  `end <= start` 的原有效 `end` 清为 `None`.
+- `validate_lyrics()` / `Lyrics.validate()` 对齐序列化端的 metadata value 检查:
+  按 `metadata.to_pairs()` 遍历全部条目 (含重复项), 新增
+  `metadata-value-unbalanced` 与 `metadata-value-newline` (warning 级), 并对
+  所有重复 `offset` 条目检查 `offset-not-int`.
+
+### Changed
+
+- **相对 0.7.0b1 调整**: 从 `MetadataKey`、`COMMON_METADATA_KEYS` 与
+  `MetadataDict` 移除 `"#"`, `MetadataDict` 恢复常规 class 定义; 解析、校验与
+  序列化对 `[#: ...]` 注释标签的兼容保持不变.
+
 ## [0.7.0b1] — 2026-12-26
 
 0.7.0 的首个 beta 预发布版本 (公开 API 尚未冻结, 稳定前仍可能调整): 将核心容器

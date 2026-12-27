@@ -21,6 +21,7 @@ from lemony_lrc_parser import (
     Lyrics,
     LyricToken,
     Metadata,
+    ParseOptions,
     SerializationOptions,
     TimestampOverflowError,
     TimestampUnderflowError,
@@ -288,6 +289,23 @@ def test_apply_delta_is_additive(lyrics: Lyrics, a: int, b: int) -> None:
         return
     assert stepwise == combined
     assert lyrics == before
+
+
+@given(lyrics_objects(), st.integers(-MAX_MS, 0))
+def test_apply_delta_clamp_stays_non_negative_and_valid(
+    lyrics: Lyrics, delta: int
+) -> None:
+    """任意合法歌词经 ``on_underflow='clamp'`` 负偏移后均无负时间戳、无校验 error 且可严格重解析."""
+    from lemony_lrc_parser.offset import iter_all_timestamps
+
+    before = lyrics.copy()
+    shifted = lyrics.apply_delta(delta, on_underflow="clamp")
+    assert lyrics == before
+    assert all(ts >= 0 for ts in iter_all_timestamps(shifted))
+    errors = [issue for issue in shifted.validate() if issue.severity == "error"]
+    assert not errors, errors
+    # 写出后不得残留会触发 inferred-end-discarded 的退化结束标签
+    Lyrics.loads(shifted.dumps(), options=ParseOptions(strict=True))
 
 
 @given(lyrics_objects(), lyrics_objects())

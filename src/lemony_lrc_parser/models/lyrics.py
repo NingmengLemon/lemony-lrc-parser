@@ -30,7 +30,7 @@ from .options import ParseOptions, SerializationOptions, SubtitleOptions
 
 if TYPE_CHECKING:
     from ..merge import MergeOptions, MergeReport
-    from ..offset import OffsetPositiveMeans
+    from ..offset import OffsetPositiveMeans, UnderflowPolicy
     from ..validation import ValidationIssue, ValidationOptions
 
 __all__ = [
@@ -568,7 +568,12 @@ class Lyrics(Sequence[LyricLine]):
 
         return parse_webvtt(s)
 
-    def apply_delta(self, ms: int) -> Lyrics:
+    def apply_delta(
+        self,
+        ms: int,
+        *,
+        on_underflow: UnderflowPolicy = "raise",
+    ) -> Lyrics:
         """深拷贝当前对象并在新副本上应用时间偏移, 返回新对象.
 
         该方法**不修改**原始对象, 而是返回一个时间戳已被整体偏移的新
@@ -576,29 +581,32 @@ class Lyrics(Sequence[LyricLine]):
 
         这里的 ms 直接加在时间戳上, 所以用了 delta 这个词而不是 offset.
 
-        若偏移后存在任何时间戳 < 0, 直接抛出
-        :class:`~.exceptions.TimestampUnderflowError`, 由调用方自行处理
-        (例如先从 ``metadata.offset`` 读取值再传入).
-
         Args:
             ms: 要加到每个时间戳上的毫秒数.
+            on_underflow: 偏移后出现负时间戳时的处理策略. ``"raise"`` (默认)
+                直接抛出 :class:`~.exceptions.TimestampUnderflowError`;
+                ``"clamp"`` 将下溢时间戳夹到 ``0`` (原本 ``end > start`` 但因
+                夹紧退化到 ``end <= start`` 的行或词元, 其 ``end`` 清为
+                ``None``).
 
         Returns:
             应用了偏移后的新 :class:`Lyrics` 对象.
 
         Raises:
-            ProgrammingError: ``ms`` 不是整数 (含 ``bool``).
-            TimestampUnderflowError: 偏移后会导致某个时间戳变为负数.
+            ProgrammingError: ``ms`` 不是整数 (含 ``bool``), 或 ``on_underflow``
+                非法.
+            TimestampUnderflowError: ``on_underflow="raise"`` 且偏移后存在负时间戳.
         """
         from ..offset import _shift_lyrics
 
-        return _shift_lyrics(self, ms)
+        return _shift_lyrics(self, ms, on_underflow=on_underflow)
 
     def apply_metadata_offset(
         self,
         *,
         positive_means: OffsetPositiveMeans,
         clear_metadata: bool = True,
+        on_underflow: UnderflowPolicy = "raise",
     ) -> Lyrics:
         """读取 ``metadata["offset"]`` 并应用到时间戳, 返回新对象.
 
@@ -610,6 +618,8 @@ class Lyrics(Sequence[LyricLine]):
             positive_means: ``[offset: +N]`` 的方向语义, 无默认值.
             clear_metadata: 应用后是否删除返回副本中的 ``offset`` 元数据,
                 默认 ``True``, 避免播放器再次偏移.
+            on_underflow: 偏移后出现负时间戳时的处理策略 (``"raise"`` 或
+                ``"clamp"``), 默认 ``"raise"``.
 
         Returns:
             应用偏移后的新 :class:`Lyrics`; 原歌词不含 ``offset`` 时返回深拷贝.
@@ -617,7 +627,7 @@ class Lyrics(Sequence[LyricLine]):
         Raises:
             ProgrammingError: 参数非法.
             InvalidLyricsError: ``metadata["offset"]`` 不是合法整数.
-            TimestampUnderflowError: 偏移后会导致某个时间戳变为负数.
+            TimestampUnderflowError: ``on_underflow="raise"`` 且偏移后存在负时间戳.
         """
         from ..offset import apply_metadata_offset as apply_metadata_offset_fn
 
@@ -625,6 +635,7 @@ class Lyrics(Sequence[LyricLine]):
             self,
             positive_means=positive_means,
             clear_metadata=clear_metadata,
+            on_underflow=on_underflow,
         )
 
     def __lshift__(self, ms: int) -> Lyrics:

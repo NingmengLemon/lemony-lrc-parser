@@ -308,7 +308,134 @@ class TestApplyMetadataOffset:
         import lemony_lrc_parser as llp
 
         assert hasattr(llp, "OffsetPositiveMeans")
+        assert hasattr(llp, "UnderflowPolicy")
         lyrics = llp.loads("[offset: 500]\n[00:10.000]hello\n")
         shifted = llp.apply_metadata_offset(lyrics, positive_means="earlier")
         assert shifted[0].start == 9500
         assert "offset" not in shifted.metadata
+
+
+class TestUnderflowClamp:
+    """``on_underflow="clamp"`` 在 ``apply_delta`` 与 ``apply_metadata_offset`` 的行为."""
+
+    def test_clamp_zero_ms_credits_and_shift_later_lines(self) -> None:
+        lrc = (
+            "[00:00.000]作词 : A\n"
+            "[00:00.000]作曲 : B\n"
+            "[00:00.200]编曲 : C\n"
+            "[00:05.000]第一句\n"
+        )
+        lyrics = Lyrics.loads(lrc)
+
+        shifted = lyrics.apply_delta(-500, on_underflow="clamp")
+
+        # 同为 0ms 的前两行在解析时折叠为主行 + 参考行, 200ms 一行被夹到 0ms
+        assert [line.start for line in shifted] == [0, 0, 4500]
+        assert shifted[0].text == "作词 : A"
+        assert [ref.text for ref in shifted[0].reference_lines] == ["作曲 : B"]
+        assert shifted[1].text == "编曲 : C"
+        assert not [i for i in shifted.validate() if i.severity == "error"]
+        # 原对象不受影响
+        assert [line.start for line in lyrics] == [0, 200, 5000]
+
+    def test_clamp_clears_degenerate_line_end_and_keeps_straddling_end(self) -> None:
+        from lemony_lrc_parser import ParseOptions, parse_with_report
+
+        lrc = (
+            "[00:00.000]credits[00:00.500]\n"
+            "[00:00.200]straddling[00:02.000]\n"
+            "[00:03.000]later[00:04.000]\n"
+        )
+        lyrics = Lyrics.loads(lrc)
+
+        shifted = lyrics.apply_delta(-1000, on_underflow="clamp")
+
+        assert (shifted[0].start, shifted[0].end) == (0, None)
+        assert shifted[0].content[0].end is None
+        assert (shifted[1].start, shifted[1].end) == (0, 1000)
+        assert (shifted[2].start, shifted[2].end) == (2000, 3000)
+        assert not [i for i in shifted.validate() if i.severity == "error"]
+
+        # 写出后再按 strict 解析不应出现残留 <00:00.000> 导致的 inferred-end-discarded
+        dumped = shifted.dumps()
+        assert "[00:00.000]credits\n" in dumped
+        reparsed, report = parse_with_report(dumped, options=ParseOptions(strict=True))
+        assert not report
+        assert reparsed[0].text == "credits"
+
+    def test_clamp_positive_delta_also_clamps_preexisting_negative_timestamp(
+        self,
+    ) -> None:
+        from lemony_lrc_parser import BasicLyricLine, LyricLine, LyricToken
+
+        lyrics = Lyrics(
+            [LyricLine(start=-1000, content=BasicLyricLine([LyricToken("x")]))]
+        )
+        shifted = lyrics.apply_delta(200, on_underflow="clamp")
+        assert shifted[0].start == 0
+
+    def test_clamp_byword_and_reference_tokens_remain_valid(self) -> None:
+        from lemony_lrc_parser import BasicLyricLine, LyricToken
+
+        lyrics = Lyrics.loads(
+            "[00:00.000]<00:00.000>A<00:00.200>B<00:00.500>C[00:01.000]\n"
+        )
+        lyrics[0].reference_lines.append(
+            BasicLyricLine(
+                [
+                    LyricToken("甲", start=0, end=200),
+                    LyricToken("乙", start=200, end=1000),
+                ]
+            )
+        )
+
+        shifted = lyrics.apply_delta(-300, on_underflow="clamp")
+
+        assert (shifted[0].start, shifted[0].end) == (0, 700)
+        assert [(t.start, t.end) for t in shifted[0].content] == [
+            (0, None),
+            (0, 200),
+            (200, 700),
+        ]
+        assert [(t.start, t.end) for t in shifted[0].reference_lines[0]] == [
+            (0, None),
+            (0, 700),
+        ]
+        assert not [i for i in shifted.validate() if i.severity == "error"]
+
+    def test_clamp_does_not_mask_preexisting_invalid_end(self) -> None:
+        from lemony_lrc_parser import BasicLyricLine, LyricLine, LyricToken
+
+        lyrics = Lyrics(
+            [LyricLine(start=5000, end=3000, content=BasicLyricLine([LyricToken("x")]))]
+        )
+        shifted = lyrics.apply_delta(-500, on_underflow="clamp")
+        assert (shifted[0].start, shifted[0].end) == (4500, 2500)
+
+    def test_clamp_positive_and_zero_delta(self) -> None:
+        lyrics = Lyrics.loads("[00:01.000]hello\n")
+        assert lyrics.apply_delta(0, on_underflow="clamp")[0].start == 1000
+        assert lyrics.apply_delta(500, on_underflow="clamp")[0].start == 1500
+
+    def test_apply_metadata_offset_with_clamp(self) -> None:
+        lrc = "[offset: 500]\n[00:00.000]作词 : A\n[00:05.000]第一句\n"
+        lyrics = Lyrics.loads(lrc)
+
+        shifted = lyrics.apply_metadata_offset(
+            positive_means="earlier", on_underflow="clamp"
+        )
+
+        assert [line.start for line in shifted] == [0, 4500]
+        assert "offset" not in shifted.metadata
+
+    def test_invalid_on_underflow_raises_programming_error(self) -> None:
+        from lemony_lrc_parser.exceptions import ProgrammingError
+
+        lyrics = Lyrics.loads("[00:01.000]hello\n")
+        with pytest.raises(ProgrammingError, match="on_underflow"):
+            lyrics.apply_delta(0, on_underflow="drop")  # ty: ignore[invalid-argument-type]
+        with pytest.raises(ProgrammingError, match="on_underflow"):
+            lyrics.apply_metadata_offset(
+                positive_means="earlier",
+                on_underflow="drop",  # ty: ignore[invalid-argument-type]
+            )
