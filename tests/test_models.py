@@ -797,7 +797,7 @@ class TestMetadataTypingHints:
     """常见 metadata key 的类型提示 (仅提示, 不强制)."""
 
     def test_common_keys_and_typed_dict_agree(self) -> None:
-        assert "#" in COMMON_METADATA_KEYS
+        assert "#" not in COMMON_METADATA_KEYS
         assert set(MetadataDict.__annotations__) == set(COMMON_METADATA_KEYS)
 
     def test_common_keys_are_accepted_by_the_parser_rule(self) -> None:

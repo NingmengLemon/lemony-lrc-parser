@@ -29,13 +29,14 @@ __all__ = [
 ]
 
 
-#: LRC 里最常见的 ID 标签 key (标准集见 LRC 文档与 Wikipedia: ``ar`` / ``al`` /
-#: ``ti`` / ``au`` / ``length`` / ``by`` / ``re`` / ``ve`` / ``offset`` / ``#``).
+#: LRC 里最常见的 ID 标签 key (标准集见 LRC 文档: ``ar`` / ``al`` / ``ti`` /
+#: ``au`` / ``length`` / ``by`` / ``re`` / ``ve`` / ``offset``).
 #:
 #: 仅作为**类型提示**与文档用途: :class:`Metadata` 运行时就是普通的
 #: ``str -> str`` 映射, 库不会校验、也不会拒绝其它 key (真实语料里常见
-#: ``ly`` / ``mu`` / ``total`` / ``tool`` 这类非标准 key).
-MetadataKey = Literal["ar", "al", "ti", "au", "length", "by", "re", "ve", "offset", "#"]
+#: ``ly`` / ``mu`` / ``total`` / ``tool`` 这类非标准 key, 解析器也支持
+#: ``[#: ...]`` 注释标签).
+MetadataKey = Literal["ar", "al", "ti", "au", "length", "by", "re", "ve", "offset"]
 
 #: :data:`MetadataKey` 的运行时形态, 便于遍历 / 做模板.
 COMMON_METADATA_KEYS: tuple[MetadataKey, ...] = (
@@ -48,31 +49,27 @@ COMMON_METADATA_KEYS: tuple[MetadataKey, ...] = (
     "re",
     "ve",
     "offset",
-    "#",
 )
 
 
-#: 常见 ID 标签的类型提示 (``total=False``, 允许只出现其中几个).
-#:
-#: 这是给调用方**可选**使用的类型别名 (例如写自己的函数签名时用
-#: ``def f(meta: MetadataDict)``), 库内部把 metadata 当普通映射,
-#: 不做任何强制校验或补全. 使用函数式 ``TypedDict`` 以便包含注释标签键 ``"#"``.
-MetadataDict = TypedDict(
-    "MetadataDict",
-    {
-        "ar": str,
-        "al": str,
-        "ti": str,
-        "au": str,
-        "length": str,
-        "by": str,
-        "re": str,
-        "ve": str,
-        "offset": str,
-        "#": str,
-    },
-    total=False,
-)
+class MetadataDict(TypedDict, total=False):
+    """常见 ID 标签的类型提示 (``total=False``, 允许只出现其中几个).
+
+    Note:
+        这是给调用方**可选**使用的类型别名 (例如写自己的函数签名时用
+        ``def f(meta: MetadataDict)``), 库内部把 metadata 当普通映射,
+        不做任何强制校验或补全.
+    """
+
+    ar: str
+    al: str
+    ti: str
+    au: str
+    length: str
+    by: str
+    re: str
+    ve: str
+    offset: str
 
 
 class Metadata(MutableMapping[str, str]):
