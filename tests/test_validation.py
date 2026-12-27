@@ -215,6 +215,40 @@ class TestValidateLyricsIntegration:
                 bad_lyrics.validate(), "invalid-metadata-key", severity="warning"
             )
 
+    def test_metadata_value_unbalanced_brackets(self) -> None:
+        """metadata value 方括号不平衡时发出 warning, 配对平衡时正常通过."""
+        for bad in ("50% ]off", "a [b", "]["):
+            lyrics = loads("[00:01.000]hello\n")
+            lyrics.metadata["ti"] = bad
+            _assert_issue(
+                lyrics.validate(), "metadata-value-unbalanced", severity="warning"
+            )
+
+        ok = loads("[00:01.000]hello\n")
+        ok.metadata["al"] = "Album [Deluxe]"
+        assert not any(i.code == "metadata-value-unbalanced" for i in ok.validate())
+
+    def test_metadata_value_newline(self) -> None:
+        """metadata value 含 \\n 或 \\r 时发出 warning."""
+        for bad in ("line1\nline2", "line1\rline2", "line1\r\nline2"):
+            lyrics = loads("[00:01.000]hello\n")
+            lyrics.metadata["ar"] = bad
+            _assert_issue(
+                lyrics.validate(), "metadata-value-newline", severity="warning"
+            )
+
+    def test_metadata_checks_cover_duplicate_entries(self) -> None:
+        """同名重复条目中靠前的非法值也应被检出, 不被 dict 视角遮盖."""
+        lyrics = loads("[00:01.000]hello\n")
+        lyrics.metadata.add("ti", "bad\nvalue")
+        lyrics.metadata.add("ti", "clean")
+        lyrics.metadata.add("offset", "oops")
+        lyrics.metadata.add("offset", "500")
+
+        issues = lyrics.validate()
+        _assert_issue(issues, "metadata-value-newline", severity="warning")
+        _assert_issue(issues, "offset-not-int", severity="warning")
+
 
 # ---------------------------------------------------------------------------
 # 直接测试 validate_lyrics 函数
