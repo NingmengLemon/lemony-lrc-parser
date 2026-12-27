@@ -12,6 +12,12 @@
 
 ## [Unreleased]
 
+## [0.7.0b2] — 2026-12-27
+
+0.7.0 的第二个 beta 预发布版本: 补齐序列化端的纯行级降级开关、偏移下溢的
+`clamp` 策略以及 `validate()` 对 metadata value 的一致性检查, 并从单值类型提示
+中移回 `"#"` 键.
+
 ### Added
 
 - `SerializationOptions` 新增正交开关 `with_byword_tags: bool = True` 与
@@ -932,7 +938,8 @@
 
 - 项目初始版本: LRC 解析与序列化, 时间标签工具, tox 配置.
 
-[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.7.0b1...HEAD
+[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.7.0b2...HEAD
+[0.7.0b2]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.7.0b1...v0.7.0b2
 [0.7.0b1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.1...v0.7.0b1
 [0.6.1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.1...v0.6.0
