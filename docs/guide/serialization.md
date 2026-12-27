@@ -11,6 +11,8 @@ lyrics = Lyrics.loads("[00:01.000]Hello\n[00:02.000]World\n")
 output = lyrics.dumps(
     options=SerializationOptions(
         with_metadata=True,  # 是否输出 metadata 段
+        with_byword_tags=True,  # 是否输出逐字时间标签 (False 时剥掉主行与参考行逐字标签)
+        with_line_end_tags=True,  # 是否在行末输出 [end] 结束标签
         use_bracket_for_byword_tag=False,  # 逐字标签使用 [...] 还是 <...> (默认; True 不保证往返, 见下)
         line_tag_decimal_length=3,  # 行标签毫秒位数 (默认 3)
         word_tag_decimal_length=3,  # 逐字标签毫秒位数 (默认 3)
@@ -22,6 +24,21 @@ output = lyrics.dumps(
 
 默认的 `line_separator="\n"` 会在相邻两句歌词之间插入一个空行；想要紧凑输出，设成
 `""` 即可。
+
+要给不支持 Enhanced LRC / SPL 的老式播放器导出最基础的纯行级 LRC，把
+`with_byword_tags=False` 与 `with_line_end_tags=False` 一起关掉即可（属于调用方
+主动降级，不产生逐字相关的告警事件）：
+
+```python
+plain = lyrics.dumps(
+    options=SerializationOptions(
+        with_byword_tags=False,
+        with_line_end_tags=False,
+        line_tag_decimal_length=2,
+        line_separator="",
+    )
+)
+```
 
 ## 行尾
 

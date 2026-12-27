@@ -14,6 +14,11 @@
 
 ### Added
 
+- `SerializationOptions` 新增正交开关 `with_byword_tags: bool = True` 与
+  `with_line_end_tags: bool = True`: 关闭 `with_byword_tags` 会剥掉主行与参考
+  行中的所有逐字时间标签 (不触发逐字相关告警), 关闭 `with_line_end_tags` 省略
+  行尾 `[end]` 标签; 两者同时关闭可将 Enhanced LRC / SPL 有损降级为传统纯行级
+  `[mm:ss.xxx]正文` 格式, 适配不兼容逐字或行尾标签的播放器.
 - `Lyrics.apply_delta()`、`Lyrics.apply_metadata_offset()` 与顶层
   `apply_metadata_offset()` 新增关键字参数 `on_underflow: UnderflowPolicy`
   (`"raise"` | `"clamp"`, 默认 `"raise"`), CLI `offset` 同步新增

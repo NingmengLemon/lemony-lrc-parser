@@ -384,3 +384,179 @@ class TestDumpLrcMetadataRoundtripWarnings:
             dump_lrc(lyrics)
         assert "does not match the parser-supported pattern" not in caplog.text
         assert "unbalanced brackets" not in caplog.text
+
+
+class TestLineOnlyDowngradeOptions:
+    """``with_byword_tags`` 与 ``with_line_end_tags`` 正交开关."""
+
+    def test_four_combinations_on_byword_and_plain_lines(self) -> None:
+        """测试主行与参考行在 4 种开关组合下的输出."""
+        from lemony_lrc_parser import SerializationOptions
+
+        lrc = (
+            "[00:01.000]你<00:01.500>好[00:02.000]\n"
+            "[00:01.000]ni <00:01.500>hao[00:02.000]\n"
+            "[00:03.000]plain[00:04.000]\n"
+            "[00:03.000]plain ref[00:04.000]\n"
+        )
+        lyrics = Lyrics.loads(lrc)
+
+        # (True, True): 默认完整保留
+        assert dump_lrc(lyrics, options=SerializationOptions(line_separator="")) == (
+            "[00:01.000]你<00:01.500>好[00:02.000]\n"
+            "[00:01.000]ni <00:01.500>hao<00:02.000>\n"
+            "[00:03.000]plain[00:04.000]\n"
+            "[00:03.000]plain ref<00:04.000>\n"
+        )
+        # (False, True): 剥掉主行与参考行逐字标签, 保留主行行尾 [end]
+        assert dump_lrc(
+            lyrics,
+            options=SerializationOptions(with_byword_tags=False, line_separator=""),
+        ) == (
+            "[00:01.000]你好[00:02.000]\n"
+            "[00:01.000]ni hao\n"
+            "[00:03.000]plain[00:04.000]\n"
+            "[00:03.000]plain ref\n"
+        )
+        # (True, False): 保留逐字标签, 省略主行与参考行的尾部结束标签
+        assert dump_lrc(
+            lyrics,
+            options=SerializationOptions(with_line_end_tags=False, line_separator=""),
+        ) == (
+            "[00:01.000]你<00:01.500>好\n"
+            "[00:01.000]ni <00:01.500>hao\n"
+            "[00:03.000]plain\n"
+            "[00:03.000]plain ref\n"
+        )
+        # (False, False): 传统纯行级 LRC
+        assert dump_lrc(
+            lyrics,
+            options=SerializationOptions(
+                with_byword_tags=False,
+                with_line_end_tags=False,
+                line_separator="",
+            ),
+        ) == (
+            "[00:01.000]你好\n"
+            "[00:01.000]ni hao\n"
+            "[00:03.000]plain\n"
+            "[00:03.000]plain ref\n"
+        )
+
+    def test_with_line_end_tags_false_drops_trailing_empty_tokens(self) -> None:
+        """最后一个非空词元之后的多个尾部空词元标签应一并省略, 保证一轮收敛."""
+        from lemony_lrc_parser import SerializationOptions, dump_with_report
+
+        lyrics = Lyrics.loads(
+            "[00:01.000]a<00:01.500>b<00:02.000><00:02.500>[00:03.000]\n"
+        )
+        opts = SerializationOptions(with_line_end_tags=False, line_separator="")
+        first = dump_lrc(lyrics, options=opts)
+        assert first == "[00:01.000]a<00:01.500>b\n"
+        assert dump_lrc(Lyrics.loads(first), options=opts) == first
+
+        # 方括号模式也同步收紧消歧判据
+        delayed = Lyrics.loads("[00:01.000]<00:01.500>a<00:02.000>[00:03.000]\n")
+        text, report = dump_with_report(
+            delayed,
+            options=SerializationOptions(
+                use_bracket_for_byword_tag=True,
+                with_line_end_tags=False,
+                line_separator="",
+            ),
+        )
+        assert text == "[00:01.000][00:01.500]a\n"
+        assert [e.code for e in report] == ["bracket-first-tag-splits-line"]
+
+    def test_with_byword_tags_false_ignores_bracket_mode_and_out_of_range(
+        self,
+    ) -> None:
+        """关闭逐字标签时不触发逐字越界或方括号首词元告警."""
+        from lemony_lrc_parser import SerializationOptions, dump_with_report
+
+        lyrics = Lyrics(
+            [
+                LyricLine(
+                    start=1000,
+                    end=2000,
+                    content=BasicLyricLine(
+                        [
+                            LyricToken("a", start=1500, end=2600),
+                            LyricToken("b", start=2600, end=3000),
+                        ]
+                    ),
+                )
+            ]
+        )
+        text, report = dump_with_report(
+            lyrics,
+            options=SerializationOptions(
+                with_byword_tags=False,
+                use_bracket_for_byword_tag=True,
+                line_separator="",
+            ),
+        )
+        assert text == "[00:01.000]ab[00:02.000]\n"
+        assert not report
+
+    def test_with_line_end_tags_false_updates_bracket_first_tag_disambiguation(
+        self,
+    ) -> None:
+        """省略行尾 [end] 后不再有后续标签消歧, 报告应如实升级为 splits-line."""
+        from lemony_lrc_parser import SerializationOptions, dump_with_report
+
+        lyrics = Lyrics.loads("[00:01.000]<00:01.500>hello[00:02.000]\n")
+
+        _, report_with_end = dump_with_report(
+            lyrics, options=SerializationOptions(use_bracket_for_byword_tag=True)
+        )
+        assert [e.code for e in report_with_end] == ["bracket-first-tag-adds-token"]
+
+        text_no_end, report_no_end = dump_with_report(
+            lyrics,
+            options=SerializationOptions(
+                use_bracket_for_byword_tag=True, with_line_end_tags=False
+            ),
+        )
+        assert text_no_end == "[00:01.000][00:01.500]hello\n"
+        assert [e.code for e in report_no_end] == ["bracket-first-tag-splits-line"]
+
+    def test_empty_line_message_respects_disabled_timing_options(self) -> None:
+        """空正文行在主动关闭逐字和行尾标签时, 不再提示省略 end/byword 时间."""
+        from lemony_lrc_parser import SerializationOptions, dump_with_report
+
+        lyrics = Lyrics(
+            [
+                LyricLine(
+                    start=1000,
+                    end=2000,
+                    content=BasicLyricLine([LyricToken("", start=1200, end=2000)]),
+                )
+            ]
+        )
+        _, report_default = dump_with_report(lyrics)
+        assert "end/byword timing is omitted" in report_default.events[0].message
+
+        _, report_plain = dump_with_report(
+            lyrics,
+            options=SerializationOptions(
+                with_byword_tags=False, with_line_end_tags=False
+            ),
+        )
+        assert "end/byword timing is omitted" not in report_plain.events[0].message
+
+    def test_positional_constructor_backward_compatibility(self) -> None:
+        """新字段追加在 dataclass 末尾, 不破坏既有的位置参数构造顺序."""
+        from lemony_lrc_parser import SerializationOptions
+
+        opts = SerializationOptions(False, True, 2, 2, "", "crlf")
+        assert opts == SerializationOptions(
+            with_metadata=False,
+            use_bracket_for_byword_tag=True,
+            line_tag_decimal_length=2,
+            word_tag_decimal_length=2,
+            line_separator="",
+            line_ending="crlf",
+            with_byword_tags=True,
+            with_line_end_tags=True,
+        )

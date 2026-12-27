@@ -200,6 +200,42 @@ def test_dumps_is_a_fixed_point_after_one_parse(lyrics: Lyrics) -> None:
     assert twice == once
 
 
+@given(lyrics_objects(), st.booleans(), st.booleans())
+def test_downgrade_serialization_options_converge(
+    lyrics: Lyrics, with_byword: bool, with_end: bool
+) -> None:
+    """关闭逐字/行尾标签后输出仍满足一轮不动点且无逐字/行尾残余."""
+    opts = SerializationOptions(
+        with_byword_tags=with_byword,
+        with_line_end_tags=with_end,
+        line_separator="",
+    )
+    first = lyrics.dumps(options=opts)
+    reparsed = Lyrics.loads(first)
+    second = reparsed.dumps(options=opts)
+    assert second == first
+    if not with_byword:
+        assert "<" not in first
+    if not with_end:
+        assert all(line.end is None for line in reparsed)
+
+
+@given(lrc_texts, st.booleans(), st.booleans())
+def test_arbitrary_lrc_downgrade_converges_after_one_round(
+    text: str, with_byword: bool, with_end: bool
+) -> None:
+    """任意解析出的 LRC 在降级选项下最多一轮即收敛."""
+    opts = SerializationOptions(
+        with_byword_tags=with_byword,
+        with_line_end_tags=with_end,
+        line_separator="",
+    )
+    d1 = Lyrics.loads(text).dumps(options=opts)
+    d2 = Lyrics.loads(d1).dumps(options=opts)
+    d3 = Lyrics.loads(d2).dumps(options=opts)
+    assert d3 == d2
+
+
 @given(lyrics_objects())
 def test_dict_roundtrip(lyrics: Lyrics) -> None:
     """``from_dict(to_dict(x))`` 只丢 metadata 的重复项 (``to_dict`` 是有损的 dict 视角)."""

@@ -62,6 +62,7 @@ class SerializationOptions:
             ``[start][word]正文`` 与重复行简写同形. 后面还有逐字或行尾标签时读回
             一行, 行首多一个零文本词元 (记 debug); 否则读回两行、正文重复 (记
             warning). 选了这个模式就是接受了这个上限, 写法不会替你改成尖括号.
+            当 ``with_byword_tags=False`` 时不生效.
         line_tag_decimal_length: 行标签毫秒位数 (默认 3), 使用更小的值会损失精度.
         word_tag_decimal_length: 逐字标签毫秒位数 (默认 3), 使用更小的值会损失精度.
         line_separator: 行间分隔字符串 (默认 ``"\\n"`` 表示行间插入空行).
@@ -76,6 +77,14 @@ class SerializationOptions:
                 文本模式在 Windows 上会把每个 ``\\n`` 再转成 ``\\r\\n``, 结果是
                 ``\\r\\r\\n``. 反过来说, 默认的 ``"lf"`` 配文本模式写文件, 在
                 Windows 上得到的就是 CRLF.
+        with_byword_tags: 是否输出词级 (逐字) 时间标签, 默认 ``True``. 设为
+            ``False`` 时跳过主行与参考行中的所有逐字时间标签, 仅输出行正文
+            (有损, 不触发逐字相关的序列化告警).
+        with_line_end_tags: 是否输出行尾结束时间标签, 默认 ``True``. 设为
+            ``False`` 时省略主行末尾的 ``[end]``, 同时省略主行与参考行在最后
+            一个非空词元之后的所有尾部结束标签. 将 ``with_byword_tags=False``
+            与 ``with_line_end_tags=False`` 组合使用, 可导出最基础的纯行级
+            ``[mm:ss.xxx]正文`` LRC, 适配不支持 Enhanced LRC / SPL 的老式播放器.
     """
 
     with_metadata: bool = True
@@ -84,6 +93,8 @@ class SerializationOptions:
     word_tag_decimal_length: int = 3
     line_separator: str = "\n"
     line_ending: LineEnding = "lf"
+    with_byword_tags: bool = True
+    with_line_end_tags: bool = True
 
     def __post_init__(self) -> None:
         """校验参数合法性."""
