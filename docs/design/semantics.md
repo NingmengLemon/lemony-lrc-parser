@@ -211,9 +211,13 @@ token 级时间可能变化：写出时会省略与行首相同的冗余逐字�
 已知有损的写法：选项自身的代价照常写出，按真实后果记录
 （`use_bracket_for_byword_tag=True` 且首词元晚于行首时，后面没有别的标签会读回
 两行，记 warning；后面还有逐字或行尾标签时读回一行、多一个零文本词元，只记
-debug。判据与解析器 2b 分支相同，由 `tests/test_properties.py` 用真实重新解析核对）；无法用 LRC
-表达的跳过并记 debug（没有正文的参考行）。字幕互转丢弃逐字标记与 metadata，
-是格式差异，不算有损。
+debug。判据与解析器 2b 分支相同，由 `tests/test_properties.py` 用真实重新解析
+核对）；空正文行按标准方括号 `[start]` 写出并省略自身 `end`/逐字时间，记
+warning（`empty-line-as-end-marker`，需按空行读回请传
+`ParseOptions(keep_empty_lines=True)`）；无法用 LRC 表达的跳过并记 debug
+（没有正文的参考行）。调用方主动降级（`with_metadata=False`、
+`with_byword_tags=False`、`with_line_end_tags=False` 或 2 位小数截断）按要求
+省略，不发告警；字幕互转丢弃逐字标记与 metadata，是格式差异，不算有损。
 
 ## 行尾
 
