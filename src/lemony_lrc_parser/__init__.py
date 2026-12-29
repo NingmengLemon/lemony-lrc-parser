@@ -62,6 +62,7 @@ from .models import (
     SerializationOptions,
     SubtitleOptions,
 )
+from .offset import OffsetPositiveMeans, UnderflowPolicy, apply_metadata_offset
 from .parser import parse_line, parse_lrc, parse_with_report
 from .report import (
     DumpEvent,
@@ -125,6 +126,9 @@ __all__ = [
     "merge_lyrics",
     "merge_with_report",
     "merge_inplace",
+    "OffsetPositiveMeans",
+    "UnderflowPolicy",
+    "apply_metadata_offset",
     "detect_line_ending",
     "LineEnding",
     "DetectedLineEnding",

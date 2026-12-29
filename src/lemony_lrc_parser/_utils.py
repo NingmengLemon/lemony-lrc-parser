@@ -16,7 +16,10 @@ __all__ = [
     "DC_SLOTS",
     "is_bracket_balanced",
     "match_to_ms",
+    "parse_signed_int",
 ]
+
+_SIGNED_ASCII_INT = re.compile(r"\A\s*[+-]?[0-9]+\s*\Z")
 
 #: 供包内 dataclass 复用的 ``slots`` 参数 (按解释器版本降级).
 #:
@@ -34,25 +37,38 @@ DC_SLOTS: dict[str, bool] = (
 def match_to_ms(match: re.Match[str]) -> int:
     """从时间标签正则匹配对象中提取毫秒数.
 
-    兼容两类命名组:
+    兼容两类命名组 (含四段带小时分支的 ``hour`` / ``h_min`` / ``h_sec`` / ``h_tail``):
 
     * 标准命名组 ``min`` / ``sec`` / ``tail`` (见 ``LINE_TIMETAG_REGEX`` 等) .
     * 前缀命名组 ``line_min`` / ``word_min`` 等 (见 ``GENERIC_TIMETAG_REGEX``) .
 
     Note:
-        解析策略偏宽松: 秒数超过 59 (如 ``[00:99.000]``) 不会报错, 而是按字面值
-        折算并产生一条 warning 日志, 与"宽松解析 + 可诊断"的整体取向一致.
+        解析策略偏宽松: 秒数超过 59 (如 ``[00:99.000]``) 或带小时写法中分钟数超过
+        59 (如 ``[01:75:00.000]``) 不会报错, 而是按字面值折算并产生 warning 日志,
+        与"宽松解析 + 可诊断"的整体取向一致.
     """
     groups = match.groupdict()
 
-    # 优先使用前缀命名组, 再退回到标准命名组
-    min_val = groups.get("line_min") or groups.get("word_min") or groups.get("min")
-    sec_val = groups.get("line_sec") or groups.get("word_sec") or groups.get("sec")
-    tail_val = groups.get("line_tail") or groups.get("word_tail") or groups.get("tail")
+    def _pick(name: str) -> str | None:
+        return (
+            groups.get(f"line_{name}") or groups.get(f"word_{name}") or groups.get(name)
+        )
 
+    hour_val = _pick("hour")
+    infix = "h_" if hour_val is not None else ""
+    min_val = _pick(f"{infix}min")
+    sec_val = _pick(f"{infix}sec")
+    tail_val = _pick(f"{infix}tail")
+
+    hours = int(hour_val) if hour_val is not None else 0
     minutes = int(min_val or 0)
     seconds = int(sec_val or 0)
 
+    if hour_val is not None and minutes >= 60:
+        logger.warning(
+            f"Time tag {match.group(0)!r} has minutes >= 60 "
+            f"(treated literally as {minutes * 60_000}ms)"
+        )
     if seconds >= 60:
         logger.warning(
             f"Time tag {match.group(0)!r} has seconds >= 60 "
@@ -69,7 +85,7 @@ def match_to_ms(match: re.Match[str]) -> int:
     else:
         millis = 0
 
-    return millis + seconds * 1000 + minutes * 60_000
+    return millis + seconds * 1000 + minutes * 60_000 + hours * 3_600_000
 
 
 def is_bracket_balanced(text: str) -> bool:
@@ -92,3 +108,14 @@ def is_bracket_balanced(text: str) -> bool:
                 return False
             depth -= 1
     return depth == 0
+
+
+def parse_signed_int(raw: str) -> int | None:
+    """将 ASCII 带符号整数字符串解析为 ``int``, 非法时返回 ``None``.
+
+    相比内置 ``int()``, 拒绝 Python 风格的千分位下划线 (``"1_000"``) 与非 ASCII
+    数字 (如全角 ``"５００"``), 供 ``offset`` 的校验与偏移应用共用.
+    """
+    if _SIGNED_ASCII_INT.match(raw) is None:
+        return None
+    return int(raw)

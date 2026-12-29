@@ -34,7 +34,8 @@ __all__ = [
 #:
 #: 仅作为**类型提示**与文档用途: :class:`Metadata` 运行时就是普通的
 #: ``str -> str`` 映射, 库不会校验、也不会拒绝其它 key (真实语料里常见
-#: ``ly`` / ``mu`` / ``total`` / ``tool`` 这类非标准 key).
+#: ``ly`` / ``mu`` / ``total`` / ``tool`` 这类非标准 key, 解析器也支持
+#: ``[#: ...]`` 注释标签).
 MetadataKey = Literal["ar", "al", "ti", "au", "length", "by", "re", "ve", "offset"]
 
 #: :data:`MetadataKey` 的运行时形态, 便于遍历 / 做模板.

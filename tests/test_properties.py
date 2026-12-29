@@ -21,6 +21,7 @@ from lemony_lrc_parser import (
     Lyrics,
     LyricToken,
     Metadata,
+    ParseOptions,
     SerializationOptions,
     TimestampOverflowError,
     TimestampUnderflowError,
@@ -52,7 +53,10 @@ _TEXT_ALPHABET = st.sampled_from(
 #: ``test_roundtrip_matrix.py`` 的空白用例单独覆盖.
 texts = st.text(_TEXT_ALPHABET, min_size=1, max_size=12).filter(lambda s: s.strip())
 
-metadata_keys = st.from_regex(r"\A[a-zA-Z][a-zA-Z0-9]{0,15}\Z")
+metadata_keys = st.one_of(
+    st.just("#"),
+    st.from_regex(r"\A[a-zA-Z][a-zA-Z0-9]{0,15}\Z"),
+)
 metadata_values = st.text(st.sampled_from(list("abc XYZ 01:.()-歌")), max_size=12).map(
     str.strip
 )
@@ -196,6 +200,42 @@ def test_dumps_is_a_fixed_point_after_one_parse(lyrics: Lyrics) -> None:
     assert twice == once
 
 
+@given(lyrics_objects(), st.booleans(), st.booleans())
+def test_downgrade_serialization_options_converge(
+    lyrics: Lyrics, with_byword: bool, with_end: bool
+) -> None:
+    """关闭逐字/行尾标签后输出仍满足一轮不动点且无逐字/行尾残余."""
+    opts = SerializationOptions(
+        with_byword_tags=with_byword,
+        with_line_end_tags=with_end,
+        line_separator="",
+    )
+    first = lyrics.dumps(options=opts)
+    reparsed = Lyrics.loads(first)
+    second = reparsed.dumps(options=opts)
+    assert second == first
+    if not with_byword:
+        assert "<" not in first
+    if not with_end:
+        assert all(line.end is None for line in reparsed)
+
+
+@given(lrc_texts, st.booleans(), st.booleans())
+def test_arbitrary_lrc_downgrade_converges_after_one_round(
+    text: str, with_byword: bool, with_end: bool
+) -> None:
+    """任意解析出的 LRC 在降级选项下最多一轮即收敛."""
+    opts = SerializationOptions(
+        with_byword_tags=with_byword,
+        with_line_end_tags=with_end,
+        line_separator="",
+    )
+    d1 = Lyrics.loads(text).dumps(options=opts)
+    d2 = Lyrics.loads(d1).dumps(options=opts)
+    d3 = Lyrics.loads(d2).dumps(options=opts)
+    assert d3 == d2
+
+
 @given(lyrics_objects())
 def test_dict_roundtrip(lyrics: Lyrics) -> None:
     """``from_dict(to_dict(x))`` 只丢 metadata 的重复项 (``to_dict`` 是有损的 dict 视角)."""
@@ -285,6 +325,23 @@ def test_apply_delta_is_additive(lyrics: Lyrics, a: int, b: int) -> None:
         return
     assert stepwise == combined
     assert lyrics == before
+
+
+@given(lyrics_objects(), st.integers(-MAX_MS, 0))
+def test_apply_delta_clamp_stays_non_negative_and_valid(
+    lyrics: Lyrics, delta: int
+) -> None:
+    """任意合法歌词经 ``on_underflow='clamp'`` 负偏移后均无负时间戳、无校验 error 且可严格重解析."""
+    from lemony_lrc_parser.offset import iter_all_timestamps
+
+    before = lyrics.copy()
+    shifted = lyrics.apply_delta(delta, on_underflow="clamp")
+    assert lyrics == before
+    assert all(ts >= 0 for ts in iter_all_timestamps(shifted))
+    errors = [issue for issue in shifted.validate() if issue.severity == "error"]
+    assert not errors, errors
+    # 写出后不得残留会触发 inferred-end-discarded 的退化结束标签
+    Lyrics.loads(shifted.dumps(), options=ParseOptions(strict=True))
 
 
 @given(lyrics_objects(), lyrics_objects())

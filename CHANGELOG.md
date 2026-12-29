@@ -12,6 +12,159 @@
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-29
+
+破坏性版本: 核心容器迁移至 `Sequence`、移除空正文行尖括号方言并补齐
+`keep_empty_lines` 闭环, 新增带小时时间标签、`[#: ...]` 注释标签、显式
+`apply_metadata_offset()` 与下溢 `clamp` 策略、纯行级序列化降级开关以及
+`validate()` metadata value 检查, 并将 `models.py` 拆分为 `models/` 子包.
+代码与 `0.7.0b2` 相同 (仅补充文档与支持范围说明). 从 `0.6.x` 升级前请看
+下面的「从 0.6.x 迁移」; 各条目的完整细节见后面的 `b2` 与 `b1` 段落.
+
+### 从 0.6.x 迁移
+
+- `Lyrics` 与 `BasicLyricLine` 不再继承 `collections.UserList`, 改为实现
+  `collections.abc.Sequence` 并提供显式变更方法 (`append` / `extend` /
+  `insert` / `pop` / `remove` / `clear` 及下标赋值与删除, 均校验元素类型):
+  `isinstance(x, UserList)` 与 `isinstance(x, MutableSequence)` 为 `False`,
+  不再提供 `.data`、`.sort()` 与 `*` / `<` 运算符. 排序请用
+  `lyrics.sort_inplace()` / `lyrics.sorted()`.
+- `dumps()` 不再把空正文行写成尖括号方言 (`<00:01.000>` /
+  `<00:01.000><00:02.000>`), 改为标准方括号 `[00:01.000]` (省略空行自身的
+  `end` 或逐字时间) 并记录 `empty-line-as-end-marker` (进
+  `LOSSY_DUMP_CODES`). 默认解析会将其折叠为上一行结束标记; 需要读回为空行
+  请传 `ParseOptions(keep_empty_lines=True)`.
+- `metadata["offset"]` 的整数校验与解析收紧为严格 ASCII 带符号整数, 不再接受
+  Python 下划线写法 (`1_000`) 或全角数字 (`５００`).
+
+### 新功能一览
+
+- `ParseOptions(keep_empty_lines=True)`: 可选把方括号空正文行保留为空的
+  `LyricLine` (不修改上一行的 `end`, 仍不当参考行锚点或同时间戳歌词宿主).
+- 解析与 `parse_timetag()` 支持带小数点的四段带小时时间标签
+  (`[hh:mm:ss.fff]` / `<hh:mm:ss.fff>`), 写出时规范化为 `[mm:ss.fff]`; 无小数点
+  的 `[01:02:03]` 继续按 `[mm:ss:cc]` 解析.
+- 解析、校验与序列化支持 `[#: ...]` 注释标签, 多条按出现顺序存入 `metadata`
+  (`metadata.getlist("#")`); 无冒号 `[# ...]` 与裸 `#` 不视为注释.
+- `Lyrics.apply_metadata_offset(*, positive_means, clear_metadata=True,
+  on_underflow="raise")` 与顶层 `apply_metadata_offset()` (以及
+  `OffsetPositiveMeans` / `UnderflowPolicy`), `Lyrics.apply_delta()` 与 CLI
+  `offset --on-underflow {raise,clamp}` 同步支持 `"clamp"` 下溢截断策略.
+- `SerializationOptions` 末尾追加正交开关 `with_byword_tags: bool = True` 与
+  `with_line_end_tags: bool = True`, 可将 Enhanced LRC / SPL 降级为传统纯行级
+  `[mm:ss.xxx]正文` 格式.
+- `validate_lyrics()` / `Lyrics.validate()` 对齐序列化端检查, 按
+  `metadata.to_pairs()` 遍历全部条目 (含重复项), 新增
+  `metadata-value-unbalanced` / `metadata-value-newline` 并逐条检查
+  `offset-not-int`.
+- `models.py` 拆分为 `models/` 子包 (`options.py` / `line.py` / `lyrics.py`),
+  公开导入路径不变.
+
+### Tooling & Docs
+
+- CI 测试矩阵与 classifier 新增 PyPy (`pypy3.11` / `pypy3.12`) 与
+  free-threaded CPython (`3.14t` / `3.15t`).
+- 更新 `docs/guide/README.md` (`0.7.x`)、`docs/design/semantics.md` (补充空行
+  `[start]` 与主动降级说明) 以及顶层 `README.md` / `README.en.md` 运行时范围.
+
+## [0.7.0b2] — 2026-12-27
+
+0.7.0 的第二个 beta 预发布版本: 补齐序列化端的纯行级降级开关、偏移下溢的
+`clamp` 策略以及 `validate()` 对 metadata value 的一致性检查, 并从单值类型提示
+中移回 `"#"` 键.
+
+### Added
+
+- `SerializationOptions` 新增正交开关 `with_byword_tags: bool = True` 与
+  `with_line_end_tags: bool = True`: 关闭 `with_byword_tags` 会剥掉主行与参考
+  行中的所有逐字时间标签 (不触发逐字相关告警), 关闭 `with_line_end_tags` 省略
+  行尾 `[end]` 标签; 两者同时关闭可将 Enhanced LRC / SPL 有损降级为传统纯行级
+  `[mm:ss.xxx]正文` 格式, 适配不兼容逐字或行尾标签的播放器.
+- `Lyrics.apply_delta()`、`Lyrics.apply_metadata_offset()` 与顶层
+  `apply_metadata_offset()` 新增关键字参数 `on_underflow: UnderflowPolicy`
+  (`"raise"` | `"clamp"`, 默认 `"raise"`), CLI `offset` 同步新增
+  `--on-underflow {raise,clamp}`: 传入 `"clamp"` 时将下溢时间戳截断到 `0`
+  (适配把作词/作曲等信息写在 `[00:00.000]` 的曲库), 并把因截断退化到
+  `end <= start` 的原有效 `end` 清为 `None`.
+- `validate_lyrics()` / `Lyrics.validate()` 对齐序列化端的 metadata value 检查:
+  按 `metadata.to_pairs()` 遍历全部条目 (含重复项), 新增
+  `metadata-value-unbalanced` 与 `metadata-value-newline` (warning 级), 并对
+  所有重复 `offset` 条目检查 `offset-not-int`.
+
+### Changed
+
+- **相对 0.7.0b1 调整**: 从 `MetadataKey`、`COMMON_METADATA_KEYS` 与
+  `MetadataDict` 移除 `"#"`, `MetadataDict` 恢复常规 class 定义; 解析、校验与
+  序列化对 `[#: ...]` 注释标签的兼容保持不变.
+
+## [0.7.0b1] — 2026-12-26
+
+0.7.0 的首个 beta 预发布版本 (公开 API 尚未冻结, 稳定前仍可能调整): 将核心容器
+从 `UserList` 迁移至 `Sequence`、移除空正文行尖括号方言并补齐
+`keep_empty_lines` 闭环, 同时支持带小时时间标签、`[#: ...]` 注释标签与显式
+`apply_metadata_offset()`, 并将 `models.py` 拆分为 `models/` 子包.
+
+### 从 0.6.x 迁移
+
+- `Lyrics` 与 `BasicLyricLine` 不再继承 `UserList`: `isinstance(x, UserList)` /
+  `isinstance(x, MutableSequence)` 为 `False`, 不再提供 `.data`、`.sort()` 与
+  `*` / `<` 运算符; 排序请用 `lyrics.sort_inplace()` / `lyrics.sorted()`.
+- `dumps()` 不再把空正文行写成尖括号方言 (`<00:01.000>`), 改为标准方括号
+  `[00:01.000]` 并记录 `empty-line-as-end-marker`; 默认解析会将其折叠为上一行
+  结束标记, 如需按空行读回请传 `ParseOptions(keep_empty_lines=True)`.
+
+### Added
+
+- 解析、校验与序列化支持 `[#: ...]` 注释标签: `METATAG_KEY_REGEX` 允许单个 `#`
+  作为 metadata key, `MetadataKey`、`COMMON_METADATA_KEYS` 与 `MetadataDict`
+  同步加入 `"#"`. 多条注释按出现顺序保留在 `metadata` 中 (可用
+  `metadata.getlist("#")` 读取), 不再被当作孤儿行丢弃或挂成上一行的参考行;
+  无冒号的 `[# ...]` 与裸 `#` 仍不视为注释. 已知限制: 穿插在歌词正文之间的
+  `[#: ...]` 写出时会归拢到文件顶部, 不保留正文中的相对位置.
+- `ParseOptions(keep_empty_lines=True)`: 可选把方括号空正文行 (`[00:20.82]`)
+  保留为空的 `LyricLine` (不修改上一行的 `end`, 仍不当参考行锚点或同时间戳歌词的
+  宿主), 与标准 `[start]` 写出形成无方言闭环.
+- 序列化事件 `empty-line-as-end-marker` (进 `LOSSY_DUMP_CODES`): 空正文行按标准
+  方括号 `[start]` 写出时记录该事件 (含省略 `end`/逐字时间的提示).
+- `Lyrics.apply_metadata_offset(*, positive_means, clear_metadata=True)` 与顶层
+  `apply_metadata_offset()` (以及类型别名 `OffsetPositiveMeans`): 显式把
+  `metadata["offset"]` 固化进时间戳; 强制通过 `positive_means="earlier" | "later"`
+  指明正值方向 (无默认值), 默认应用后删除 `offset` 标签, 避免播放器重复偏移.
+- 解析端与 `parse_timetag()` 支持带小数点的四段带小时时间标签 (`[hh:mm:ss.fff]` /
+  `<hh:mm:ss.fff>`, 小时 1-2 位、小数 1-6 位), 写出时规范化为 `[mm:ss.fff]`;
+  无小数点的 `[01:02:03]` 继续按 `[mm:ss:cc]` 解析, 避免与既有曲库冲突.
+
+### Changed
+
+- **破坏性**: `dumps()` 写出空正文行时不再自造尖括号方言 (`<start>` /
+  `<start><end>`), 改为写出标准方括号 `[start]` (省略空行自身的 `end` 或逐字
+  时间) 并发出 `empty-line-as-end-marker` 告警. 默认解析下它折叠成上一行结束标记,
+  需要读回空行请传 `ParseOptions(keep_empty_lines=True)`.
+- **破坏性**: `Lyrics` 与 `BasicLyricLine` 不再继承 `collections.UserList`,
+  改为实现 `collections.abc.Sequence` 并提供显式变更方法 (`append` / `extend` /
+  `insert` / `pop` / `remove` / `clear` 及下标赋值与删除, 均校验元素类型):
+  - `isinstance(x, UserList)` 与 `isinstance(x, MutableSequence)` 变为 `False`,
+    不再暴露 `.data` 属性或不可用的 `.sort()` 方法.
+  - `*` / `<` 等无意义运算符自然抛 `TypeError`, 无需再在 `pyproject.toml` 里
+    全局忽略 `ty` 的 `invalid-method-override` 规则.
+- `models.py` 拆分为 `models/` 子包 (`options.py` / `line.py` / `lyrics.py`),
+  `Lyrics.apply_delta()` 的校验与下溢检测下沉到 `offset.py`;
+  `lemony_lrc_parser` 与 `lemony_lrc_parser.models` 的公开导入路径保持不变.
+
+### Fixed
+
+- `metadata["offset"]` 的整数校验与解析 (`validate_lyrics` /
+  `apply_metadata_offset`) 收紧为严格 ASCII 带符号整数, 不再接受 Python 下划线
+  写法 (`1_000`) 或全角数字 (`５００`).
+- `dump_with_report()` 仅在空正文行存在非空文本的参考行时才发出
+  `empty-line-references`, 避免与全空参考行跳过提示重复.
+
+### Tooling
+
+- CI 测试矩阵新增 PyPy (`pypy3.11` / `pypy3.12`) 与 free-threaded CPython
+  (`3.14t` / `3.15t`), 并在 `pyproject.toml` 补上 `Implementation :: CPython`
+  与 `Implementation :: PyPy` classifier.
+
 ## [0.6.1] — 2026-12-26
 
 补丁版本: 修复库日志默认行为、字幕 BOM 解析与若干参数校验细节, 并完成 0.6.x
@@ -840,7 +993,10 @@
 
 - 项目初始版本: LRC 解析与序列化, 时间标签工具, tox 配置.
 
-[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.1...v0.7.0
+[0.7.0b2]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.7.0b1...v0.7.0b2
+[0.7.0b1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.1...v0.7.0b1
 [0.6.1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/NingmengLemon/lemony-lrc-parser/compare/v0.5.0...v0.5.1

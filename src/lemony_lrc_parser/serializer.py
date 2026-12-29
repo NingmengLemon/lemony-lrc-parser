@@ -116,44 +116,57 @@ class _Writer:
 
             line_start = line.start
 
-            # 空正文行: LRC/SPL 里"时间戳后没有文本内容"就是纯结束标记, 方括号写法
-            # 无法表达一条空歌词行. 本库沿用 Enhanced LRC 的尖括号写法 (这也是空
-            # SRT cue 互转时的形状): 解析端把行首的尖括号标签当行标签, 于是 dumps
-            # → loads 仍是不动点. 若改用方括号写出 "[start][end]", 重新解析会把它
-            # 当成上一行的结束标记, 静默改掉上一行的时间范围.
-            # 它的参考行照常以 "[start]译文" 写在后面; 但空 cue 不当宿主, 读回时
-            # 第一条参考行会成为这一行的正文, 所以记一条有损事件.
+            # 空正文行: 按标准 LRC 的方括号行标签 "[start]" 写出 (不自造尖括号
+            # 方言). LRC 无法表达空行的区间 end 或逐字时间, 这些信息一并省略.
+            # 默认解析 (keep_empty_lines=False) 会把 "[start]" 折叠为上一行的
+            # 结束标记; 需要按空行读回请用 ParseOptions(keep_empty_lines=True).
             if not line.text:
-                if line.reference_lines:
+                has_extra_timing = (
+                    options.with_line_end_tags and line.end is not None
+                ) or (
+                    options.with_byword_tags
+                    and any(
+                        (tok.start is not None and tok.start != line_start)
+                        or tok.end is not None
+                        for tok in line.content
+                    )
+                )
+                extra = (
+                    " (its end/byword timing is omitted)" if has_extra_timing else ""
+                )
+                self._emit(
+                    "empty-line-as-end-marker",
+                    f"Empty-text line at {line_start}ms is written as a standard "
+                    f"bracket tag{extra}; default parsing reads it as an end marker "
+                    f"(use ParseOptions(keep_empty_lines=True) to preserve it as an "
+                    f"empty line)",
+                    logging.WARNING,
+                )
+                if any(ref.text for ref in line.reference_lines):
                     self._emit(
                         "empty-line-references",
                         f"Line at {line_start}ms has no text but has "
-                        f"{len(line.reference_lines)} reference line(s); on "
-                        f"re-parsing the first one becomes this line's text",
+                        f"{sum(bool(ref.text) for ref in line.reference_lines)} "
+                        f"reference line(s); on re-parsing the first one becomes "
+                        f"this line's text",
                         logging.WARNING,
                     )
-                self._write_line_tag(line_start, use_angle=True)
-                buffer.write(
-                    self._format_line(
-                        line.content,
-                        line_start=line_start,
-                        line_end=line.end,
-                        use_bracket=False,
-                    )
-                )
-                if line.end is not None:
-                    self._write_line_tag(line.end, use_angle=True)
+                self._write_line_tag(line_start)
             else:
                 self._write_line_tag(line_start)
-                buffer.write(
-                    self._format_line(
-                        line.content,
-                        line_start=line_start,
-                        line_end=line.end,
-                        use_bracket=options.use_bracket_for_byword_tag,
+                if options.with_byword_tags:
+                    buffer.write(
+                        self._format_line(
+                            line.content,
+                            line_start=line_start,
+                            line_end=line.end if options.with_line_end_tags else None,
+                            use_bracket=options.use_bracket_for_byword_tag,
+                            suppress_trailing_end=not options.with_line_end_tags,
+                        )
                     )
-                )
-                if line.end is not None:
+                else:
+                    buffer.write(line.text)
+                if options.with_line_end_tags and line.end is not None:
                     self._write_line_tag(line.end)
             buffer.write("\n")
 
@@ -170,13 +183,13 @@ class _Writer:
             text = _BARE_LF.sub("\r\n", text)
         return text
 
-    def _write_line_tag(self, ms: int, *, use_angle: bool = False) -> None:
-        """写一个行首/行尾时间标签."""
+    def _write_line_tag(self, ms: int) -> None:
+        """写一个行首/行尾方括号时间标签."""
         self.buffer.write(
             format_timetag(
                 ms,
                 tail_digits=self.options.line_tag_decimal_length,
-                use_angle_bracket=use_angle,
+                use_angle_bracket=False,
             )
         )
 
@@ -197,11 +210,16 @@ class _Writer:
                 logging.DEBUG,
             )
             return
-        formatted = self._format_line(
-            refline,
-            line_start=line_start,
-            line_end=None,
-            use_bracket=self.options.use_bracket_for_byword_tag,
+        formatted = (
+            self._format_line(
+                refline,
+                line_start=line_start,
+                line_end=None,
+                use_bracket=self.options.use_bracket_for_byword_tag,
+                suppress_trailing_end=not self.options.with_line_end_tags,
+            )
+            if self.options.with_byword_tags
+            else refline.text
         )
         self._write_line_tag(line_start)
         self.buffer.write(formatted)
@@ -256,6 +274,7 @@ class _Writer:
         line_start: int | None,
         line_end: int | None,
         use_bracket: bool,
+        suppress_trailing_end: bool = False,
     ) -> str:
         """把一行 :data:`BasicLyricLine` 格式化为字符串 (不含行首/行末标签) .
 
@@ -267,6 +286,9 @@ class _Writer:
           结束时间相接, 可省略前缀.
         * 最后一个词元的 ``end`` 与 ``line_end`` 相同 —— 行尾时间已由调用方
           输出, 不重复.
+        * ``suppress_trailing_end=True`` (对应 ``with_line_end_tags=False``)
+          时, 最后一个非空词元的 ``end`` 以及其后的尾部空词元标签全部省略,
+          避免把行尾时间改写成行内 ``<end>`` 标签或破坏单轮收敛.
         * 落在 ``[line_start, line_end]`` 之外 —— SPL 规定越界的逐字标记会被
           忽略 (见 :func:`~.parser.parse_line`), 写出来只会得到一个"读不回来"的
           标记; 省略它, ``dumps`` → ``loads`` 才是严格不动点. 这是有损的, 所以
@@ -287,8 +309,12 @@ class _Writer:
         """
         tail_digits = self.options.word_tag_decimal_length
         use_angle = not use_bracket
+        tokens = list(line)
+        if suppress_trailing_end:
+            while tokens and not tokens[-1].content:
+                tokens.pop()
         parts: list[str] = []
-        last_idx = len(line) - 1
+        last_idx = len(tokens) - 1
         #: 方括号模式下写成 ``[start][word]`` 的首词元标签 (毫秒), 没有则为 ``None``.
         bracket_first_tag: int | None = None
         #: 首词元标签之后、本函数写出的其它时间标签, 按写出顺序.
@@ -306,7 +332,7 @@ class _Writer:
                 value, use_angle_bracket=use_angle, tail_digits=tail_digits
             )
 
-        for idx, word in enumerate(line):
+        for idx, word in enumerate(tokens):
             prefix = ""
             suffix = ""
 
@@ -318,7 +344,7 @@ class _Writer:
                         if not use_angle:
                             bracket_first_tag = word.start
                         prefix = tag(word.start)
-                elif line[idx - 1].end != word.start:
+                elif tokens[idx - 1].end != word.start:
                     later_tags.append(word.start)
                     prefix = tag(word.start)
 
@@ -326,10 +352,12 @@ class _Writer:
                 # 与前一个词元的 end 相接的 start 不写, 但它越界时上面已经记过;
                 # 同一个越界时间被相邻词元共享时只记一次.
                 if not in_range(word.end):
-                    if not (idx < last_idx and line[idx + 1].start == word.end):
+                    if not (idx < last_idx and tokens[idx + 1].start == word.end):
                         omitted.append(word.end)
-                # 若与调用方输出的行尾标签重复则省略
-                elif not (idx == last_idx and word.end == line_end):
+                # 若与调用方输出的行尾标签重复, 或调用方要求省略行尾结束标签, 则省略
+                elif not (
+                    idx == last_idx and (suppress_trailing_end or word.end == line_end)
+                ):
                     later_tags.append(word.end)
                     suffix = tag(word.end)
 
@@ -346,7 +374,7 @@ class _Writer:
             )
 
         if bracket_first_tag is not None and line_start is not None:
-            # 调用方会在正文之后写出行尾标签 (参考行传进来的 line_end 是 None).
+            # 调用方会在正文之后写出行尾标签 (参考行或关闭行尾标签时 line_end 为 None).
             if line_end is not None:
                 later_tags.append(line_end)
             self._report_bracket_first_tag(line_start, bracket_first_tag, later_tags)

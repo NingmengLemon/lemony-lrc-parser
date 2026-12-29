@@ -14,9 +14,12 @@ shifted = lyrics >> 500  # 同上
 shifted = lyrics << 500  # 提前 500ms, 等于 apply_delta(-500)
 ```
 
-`apply_delta()` 不修改原对象。如果偏移后任意时间戳变成负数，会抛
-`TimestampUnderflowError`；若时间戳超过 `[9999:59.999]`，在 `dumps()` 时会抛
-`TimestampOverflowError`。
+`apply_delta()` 不修改原对象。如果偏移后任意时间戳变成负数，默认
+（`on_underflow="raise"`）会抛 `TimestampUnderflowError`；若歌词开头在
+`[00:00.000]` 放了作词/作曲等制作人员信息，可以传 `on_underflow="clamp"` 把
+下溢时间戳夹到 `0`（原本 `end > start` 但因夹紧退化到 `end <= start` 的行或
+词元，其 `end` 会清为 `None`，保持结果通过 `validate()`）。若时间戳超过
+`[9999:59.999]`，在 `dumps()` 时会抛 `TimestampOverflowError`。
 
 想提前确认边界时，可以用 `min_timestamp()` 和 `max_timestamp()` 查看时间范围：
 
@@ -37,16 +40,24 @@ LRC 的 `[offset:]` 与 `apply_delta()` 的正负方向正好相反：
   即时间戳减 N（详见 [调研](../research/offset.md)）。
 - 本库的 `apply_delta(+ms)` 是把时间戳直接加 `ms`，表示歌词**延后**。
 
-因此从 metadata 读取 `offset` 并固化进时间戳时，需要取负号，写回前记得删掉或清零
-`offset`，免得播放器再偏移一次：
+因此从 metadata 读取 `offset` 并固化进时间戳时，推荐直接用
+`lyrics.apply_metadata_offset()`（顶层也导出了 `llp.apply_metadata_offset()`
+和类型别名 `OffsetPositiveMeans`），显式传入 `positive_means` 声明正值方向
+（默认会在返回的副本里删掉 `offset`，免得播放器再偏移一次）：
 
 ```python
 from lemony_lrc_parser import Lyrics
 
 lyrics = Lyrics.loads("[offset: 500]\n[00:10.000]hello\n")
-shifted = lyrics.apply_delta(-int(lyrics.metadata["offset"]))
-del shifted.metadata["offset"]  # 或 shifted.metadata["offset"] = "0"
+shifted = lyrics.apply_metadata_offset(positive_means="earlier")
 print(shifted[0].start)  # 9500, 提前了 500ms
+print("offset" in shifted.metadata)  # False
 ```
+
+如果源文件使用的是反向约定（正值延后），传入 `positive_means="later"`；
+想保留原 `offset` 标签时传 `clear_metadata=False`；遇到 `[00:00.000]` 等开头
+时间戳下溢时同样支持 `on_underflow="clamp"`（类型别名 `UnderflowPolicy`）。
+如果歌词不含 `offset`，方法直接返回深拷贝；`offset` 不是合法整数时抛
+`InvalidLyricsError`。
 
 解析器不会自动应用 `[offset:]`，需要由调用方显式处理。

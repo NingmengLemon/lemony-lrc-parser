@@ -21,8 +21,12 @@ LRC 没有官方规范，下面每一条都是在"保真 / 易用 / 与其它实
 - 时间标签接受 1-6 位尾数、1-4 位分钟；秒数越界（`[00:99.000]`）按字面折算
   并告警。尾数 4-6 位按"秒的小数部分"截断到毫秒，而不是 SPL 字面读法的
   "毫秒数"，理由见 [spl.md](../research/spl.md#有意偏离)。
-- 尾数前的分隔符可以是 `.` 也可以是 `:`，所以 `[01:02:03]` 读作 1 分 2.03 秒，
-  而不是 1 小时 2 分 3 秒；`[01:02:03.500]` 不是合法标签。见 roadmap PARSE-4。
+- 尾数前的分隔符可以是 `.` 也可以是 `:`，所以无小数点的 `[01:02:03]` 读作
+  1 分 2.03 秒，而不是 1 小时 2 分 3 秒。带小数点的四段写法
+  `[hh:mm:ss.fff]`（1-2 位小时、1-6 位小数，行标签与逐字标签均适用）与
+  `[mm:ss:cc]` 零歧义，解析为毫秒，写出时规范化为 `[mm:ss.fff]`；小时模式下
+  分钟 >= 60 同样按字面折算并告警。调研见
+  [research/timetags.md](../research/timetags.md)。
 - 能写出的最大时间是 `[9999:59.999]`，更大的时间戳 `dumps()` 抛
   `TimestampOverflowError`，而不是写出读不回来的标签。
 - 行尾时间可选，`LyricLine.end is None` 是常态而不是异常。`duration` 此时也是
@@ -52,8 +56,10 @@ LRC 没有官方规范，下面每一条都是在"保真 / 易用 / 与其它实
 - 现象：真实文件里可能有 `start` 递减的行（语料 0 例，历史上见过），以及
   应用 offset 后变负的时间戳。
 - 选择：解析端照原样保留，`validate()` 报告（`unsorted` 是 error，
-  `duplicate-start` 是 warning）。`apply_delta()` 遇到下溢抛
-  `TimestampUnderflowError`。
+  `duplicate-start` 是 warning）。`apply_delta()` 与
+  `apply_metadata_offset()` 遇到下溢默认（`on_underflow="raise"`）抛
+  `TimestampUnderflowError`；传 `on_underflow="clamp"` 时将下溢时间戳截断到
+  `0`，并将原本有效但因截断退化到 `end <= start` 的行/词元 `end` 清为 `None`。
 
 ## 逐字标记
 
@@ -82,8 +88,12 @@ LRC 没有官方规范，下面每一条都是在"保真 / 易用 / 与其它实
 
 是否保留为一行：
 
-- 选择：按 SPL 读作纯结束标记，给最近一行有正文的歌词补 `end`，不产生空歌词行。
-- 理由：本库的消费方以时间为主（字幕导出、对齐、按行遍历），主流转换器
+- 选择：默认（`ParseOptions.keep_empty_lines=False`）按 SPL 读作纯结束标记，
+  给最近一行有正文的歌词补 `end`，不产生空歌词行；需要保留空行占位的场景可通过
+  `ParseOptions(keep_empty_lines=True)` 选择退出，此时方括号空正文行保留为空的
+  `LyricLine`，且不再写回上一行的 `end`（要由空行填上一行 `end` 时另开
+  `fill_implicit_line_end=True`）。
+- 理由：本库的默认消费方以时间为主（字幕导出、对齐、按行遍历），主流转换器
   （Subtitle Edit、FFmpeg 的 SAMI / PGS 解码器）与 AMLL、SPL 都这样读。这是选了
   一派：播放器与通用解析器多数保留空行，用它在滚动列表里占位。生态对照见
   [research/blank-lines.md](../research/blank-lines.md)。
@@ -91,26 +101,30 @@ LRC 没有官方规范，下面每一条都是在"保真 / 易用 / 与其它实
   （`end_markers_redundant`）；其余（前面没有歌词行、不晚于上一行开头、上一行已在
   别的时刻结束）记 `end-marker-ignored`。两者都只丢一个时间点，不算 strict 要拒绝
   的情况。
-- 保留空行作为可选读法见 roadmap PARSE-5。
 
 能不能当锚点：
 
-- 选择：任何没有正文的行都不参与翻译识别，不当锚点，不当宿主，也不当参考行。
+- 选择：无论是否开启 `keep_empty_lines`，任何没有正文的行都不参与翻译识别，
+  不当锚点，不当宿主，也不当参考行：后面的无标签行仍挂到上一句真实歌词上；
+  同时间戳的真实歌词取代空行；空行落在已有歌词的时间点上时丢弃。
 - 理由：SPL 明文规定。反过来做时，下一句真实歌词会被挂成空行的翻译：语料里若把
   空正文行读成空行有 420 处（138 个文件）。生态里出这个问题的实现（LDDC、
   lrc-file-parser 的保留模式）都是"空行算一行"与"同时间戳合并为翻译"同时成立。
 
-尖括号写的空 cue：
+空正文行的写出与历史尖括号空 cue：
 
-- 整行只有尖括号标签（`<00:01.000><00:02.000>`）时保留为空正文行，这是 LRC 家族
-  里唯一能无歧义承载空字幕 cue 的写法，`dumps` 也用这个形式写回。
-- 它同样不当锚点：后面的无标签行挂到上一句歌词上；同时间戳的歌词取代它；它落在
-  已有歌词的时间点上时丢弃。
-- 带参考行的空正文行因此写不回去（读回时第一条参考行升为正文），`dump_with_report`
-  记 `empty-line-references`。
+- `dumps()` 写出空正文行时一律写标准方括号 `[start]`，省略该行自身的 `end` 或
+  逐字时间，并记 `empty-line-as-end-marker`（warning / lossy）。不自造裸尖括号
+  `<start>` 方言：真实播放器只认 `[start]`；默认解析下它折叠成上一行结束标记并
+  在一轮后收敛，配合 `ParseOptions(keep_empty_lines=True)` 则完整往返。
+- 解析端仍宽松兼容历史上整行只有尖括号标签（`<00:01.000>`）的输入，读为空正文行，
+  同样不当锚点或宿主。
+- 带参考行的空正文行写出后，第一条参考行会在重新解析时取代空行成为正文，
+  `dump_with_report` 额外记 `empty-line-references`。
 
-`[t1][t2]`（空正文 + 两个标签）按第一个能生效的标签收尾，即 `end = t1`，而不是
-读成"t1 到 t2 的空区间"，后者在 LRC 里没有专属写法。
+默认模式下（`keep_empty_lines=False`），`[t1][t2]`（空正文加两个标签）按第一
+个能生效的标签收尾，即 `end = t1`，而不是读成“t1 到 t2 的空区间”；开启
+`keep_empty_lines=True` 时，则分别在 `t1` 和 `t2` 各保留一条空正文行。
 
 ## 空白
 
@@ -146,8 +160,12 @@ LRC 没有官方规范，下面每一条都是在"保真 / 易用 / 与其它实
 
 - 只有整行都由 `[key: value]` 构成时才算 metadata 行；正文中间的
   `[to: sender]` 不会把整行吞掉。
-- key 规则：字母开头，字母数字，最多 16 位（`regex.METATAG_KEY_REGEX`）。
-  `[#...]` 形式的注释因此不算 metadata。
+- key 规则：单个 `#`（`[#: ...]` 注释标签），或字母开头、字母数字、最多 16 位
+  （`regex.METATAG_KEY_REGEX`）。无冒号的 `[# ...]` 与裸 `#` 不算 metadata。
+- 注释标签 `[#: ...]` 归入 `metadata`（可重复，读全部注释用
+  `metadata.getlist("#")`）。已知限制：文件头里与其他 ID 标签穿插的注释会保留
+  顺序，但穿插在歌词正文之间的注释写出时会归拢到文件顶部，不保留在正文中的相对
+  位置。
 - value 的边界由配对方括号决定：`[al: Album [Deluxe]]` 读作 `Album [Deluxe]`。
   不平衡时（`[ti: 50% ]off]`）整行按正文处理，不猜边界；写出这类 value 时告警
   但照常写出。不引入转义语法，理由见 [not-planned.md](not-planned.md)。
@@ -193,9 +211,13 @@ token 级时间可能变化：写出时会省略与行首相同的冗余逐字�
 已知有损的写法：选项自身的代价照常写出，按真实后果记录
 （`use_bracket_for_byword_tag=True` 且首词元晚于行首时，后面没有别的标签会读回
 两行，记 warning；后面还有逐字或行尾标签时读回一行、多一个零文本词元，只记
-debug。判据与解析器 2b 分支相同，由 `tests/test_properties.py` 用真实重新解析核对）；无法用 LRC
-表达的跳过并记 debug（没有正文的参考行）。字幕互转丢弃逐字标记与 metadata，
-是格式差异，不算有损。
+debug。判据与解析器 2b 分支相同，由 `tests/test_properties.py` 用真实重新解析
+核对）；空正文行按标准方括号 `[start]` 写出并省略自身 `end`/逐字时间，记
+warning（`empty-line-as-end-marker`，需按空行读回请传
+`ParseOptions(keep_empty_lines=True)`）；无法用 LRC 表达的跳过并记 debug
+（没有正文的参考行）。调用方主动降级（`with_metadata=False`、
+`with_byword_tags=False`、`with_line_end_tags=False` 或 2 位小数截断）按要求
+省略，不发告警；字幕互转丢弃逐字标记与 metadata，是格式差异，不算有损。
 
 ## 行尾
 

@@ -12,6 +12,7 @@ python -m lemony_lrc_parser validate --fail-on-error song.lrc    # 有 error 时
 python -m lemony_lrc_parser offset --delta 500 song.lrc           # 输出到 stdout
 python -m lemony_lrc_parser offset --delta -200 song.lrc -o out.lrc  # 输出到文件
 python -m lemony_lrc_parser offset --delta 500 --line-ending crlf song.lrc  # 指定行尾
+python -m lemony_lrc_parser offset --delta -500 --on-underflow clamp song.lrc  # 下溢截断到 0ms
 
 # 转换为字幕格式
 python -m lemony_lrc_parser to-srt song.lrc
@@ -19,7 +20,9 @@ python -m lemony_lrc_parser to-webvtt song.lrc -o song.vtt
 ```
 
 CLI 读写文件都不做隐式换行转换。`offset` 默认（`--line-ending keep`）沿用输入
-文件的行尾，输入混用行尾或没有换行时退回 LF，也可以手动指定 `lf` 或 `crlf`。
+文件的行尾，输入混用行尾或没有换行时退回 LF，也可以手动指定 `lf` 或 `crlf`；
+时间戳下溢时默认报错（`--on-underflow raise`），加 `--on-underflow clamp` 可
+截断到 `00:00.000`。
 
 输入按 UTF-8 读取（允许带 BOM）；用 `-o` 写入的文件同样为 UTF-8，直接输出到
 stdout 时跟随终端编码（默认回退 UTF-8）。如果文件是其他编码，请先转码，或改用

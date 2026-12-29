@@ -26,7 +26,8 @@ LRC 家族没有任何规范或社区实现定义过转义语法。AMLL 的格�
 ## `apply_delta` 自动清理或应用 `[offset:]`
 
 显式优于隐式。LRC 的 `offset` 与 `apply_delta` 符号相反，自动处理极易搞错方向；
-也有播放器完全忽略 offset。显式 helper 见 roadmap META-1。
+也有播放器完全忽略 offset。需要把 `[offset:]` 固化进时间戳时，使用要求显式指明
+方向的 `Lyrics.apply_metadata_offset(positive_means=...)`。
 
 ## 异步 I/O
 
@@ -40,7 +41,8 @@ LRC 家族没有任何规范或社区实现定义过转义语法。AMLL 的格�
 选纯方括号模式本身就是为了只认方括号的播放器，接受了这个写法的表达力上限；一行里
 混用两种括号等于替用户撤销这个选择。所以只在文档和告警里写清后果，不改写法。
 
-## 重写 `Lyrics` 的全部 list 操作以守住不变量
+## 在 `Lyrics` 基础变更方法里自动维护排序与时间不变量
 
-成本高，也违反用户对 list 的预期。用 `add_line` / `sort_inplace` / `validate()`
-代替，见 [architecture.md](architecture.md#lyrics-是聚合入口)。
+在 `append` / `insert` / 下标赋值里每次自动排序或跑校验成本高，也违反用户对
+序列写入的直觉。基础变更方法只做元素类型检查，按时间维护用 `add_line` /
+`sort_inplace` / `validate()`，见 [architecture.md](architecture.md#lyrics-是聚合入口)。

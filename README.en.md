@@ -17,7 +17,7 @@ LRC and Enhanced LRC lyrics, following the SPL specification.
 - Time shifting and SRT / WebVTT conversion
 - Dict serialization, deep copy, validation, and parse / dump reports
 - Built-in CLI and full type annotations
-- Tested on Python 3.9 through 3.16
+- Tested on CPython 3.9–3.16, free-threaded 3.14t/3.15t, and PyPy 3.11/3.12
 
 ## Installation
 

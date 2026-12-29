@@ -85,9 +85,9 @@ def format_timetag(
 def parse_timetag(s: str) -> int | None:
     """解析一个时间标签字符串, 返回对应毫秒数.
 
-    仅支持方括号行标签: ``[mm:ss.xxx]`` (三段齐全) 或 ``[mm:ss]``
-    (省略毫秒部分) , 与解析器的行为保持一致. 尖括号逐字标签
-    (``<mm:ss.xxx>``) 不在支持范围内, 会返回 ``None``.
+    仅支持方括号行标签: ``[mm:ss.xxx]``、``[mm:ss]`` 以及带小时的四段写法
+    ``[hh:mm:ss.xxx]`` (小数点必填, 与 ``[mm:ss:cc]`` 零歧义), 与解析器行为一致.
+    尖括号逐字标签 (``<mm:ss.xxx>``) 不在支持范围内, 会返回 ``None``.
     解析失败返回 ``None``.
     """
     # 使用 LINE_TIMETAG_REGEX (而非 TIMETAG_REGEX_STRICT) 以与解析器行为一致.

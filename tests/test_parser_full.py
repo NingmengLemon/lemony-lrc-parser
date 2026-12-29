@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from lemony_lrc_parser import BasicLyricLine, Lyrics, ParseOptions
+from lemony_lrc_parser import BasicLyricLine, Lyrics, ParseOptions, parse_with_report
 from lemony_lrc_parser.parser import LrcParser, parse_line, parse_lrc
 
 
@@ -119,7 +119,10 @@ class TestMetatagScannerEdgeCases:
             ("[ti: a][ar: b]", {"ti": "a", "ar": "b"}),  # 无空格分隔
             ("[a1: x]", {"a1": "x"}),  # key 允许数字 (非首位)
             ("[ti: a][ti: b]", {"ti": "b"}),  # 重复 key: 后者覆盖
-            ("[ti: a]", {"ti": "a"}),
+            ("[#: comment]", {"#": "comment"}),  # 注释标签
+            ("[#:comment]", {"#": "comment"}),
+            ("[#:]", {"#": ""}),
+            ("[#: note [v2]]", {"#": "note [v2]"}),  # 注释内配对方括号
         ],
     )
     def test_accepts(self, line: str, expected: dict[str, str]) -> None:
@@ -139,6 +142,12 @@ class TestMetatagScannerEdgeCases:
             "[ti: a [b]",  # value 方括号不平衡
             "[ti: a]b",  # 标签之后还有正文
             "x[ti: a]",  # 标签之前有正文
+            "[# comment]",  # 无冒号不算注释标签
+            "[#]",  # 无冒号空注释标签
+            "[#foo: bar]",  # # 后带字母/数字不算合法 key
+            "[##: bar]",  # 多个 # 不算合法 key
+            "# comment",  # 裸 # 不算注释标签
+            "#",  # 单独裸 #
         ],
     )
     def test_rejects(self, line: str) -> None:
@@ -155,6 +164,32 @@ class TestMetatagScannerEdgeCases:
 
         assert "[al: Album [Deluxe] [Remastered]]" in text
         assert Lyrics.loads(text).metadata == {"al": "Album [Deluxe] [Remastered]"}
+
+    def test_comment_metatags_preserved_and_not_attached_as_reference(self) -> None:
+        """``[#: ...]`` 归入 metadata, 多条保留且不会被当成孤儿行或上一行的参考行."""
+        lrc = (
+            "[ti: Song]\n"
+            "[#: translated by Alice]\n"
+            "[00:01.000]Line 1\n"
+            "[#: chorus note]\n"
+            "[00:02.000]Line 2\n"
+        )
+        lyrics, report = parse_with_report(lrc, options=ParseOptions(strict=True))
+
+        assert not report
+        assert lyrics.metadata.getlist("#") == ["translated by Alice", "chorus note"]
+        assert lyrics.metadata.to_pairs() == [
+            ("ti", "Song"),
+            ("#", "translated by Alice"),
+            ("#", "chorus note"),
+        ]
+        assert [ln.text for ln in lyrics] == ["Line 1", "Line 2"]
+        assert lyrics[0].reference_lines == []
+
+        # 写出后注释归拢到顶部, 再读回无损一致
+        dumped = lyrics.dumps()
+        assert "[#: translated by Alice]\n[#: chorus note]\n" in dumped
+        assert Lyrics.loads(dumped) == lyrics
 
 
 class TestParseLrcBom:
@@ -531,7 +566,9 @@ class TestParseLrcEmptyLines:
 class TestEmptyCueIsNeverAnAnchor:
     """尖括号写的空 cue (``<00:02.000>``) 保留为空正文行, 但不参与翻译识别.
 
-    方括号的空正文行是结束标记, 本来就不进行池; 尖括号的空 cue 进行池, 所以它
+    默认模式下 (keep_empty_lines=False) 方括号空正文行是结束标记, 不进行池;
+    尖括号空 cue 与 keep_empty_lines=True 下的方括号空行会进行池, 因此这里
+    固定住它们绝不充当参考行锚点或同时间戳宿主.
     得单独守住三条: 不当无标签行的锚点、不当同时间戳歌词的宿主、不当别人的参考行.
     """
 
@@ -1023,3 +1060,92 @@ class TestLrcParserObject:
             parser.parse_raw_line(7, "[00:01.000]x")
         assert exc_info.value.line_no == 7
         assert exc_info.value.raw_line == "[00:01.000]x"
+
+
+class TestKeepEmptyLines:
+    """``ParseOptions(keep_empty_lines=True)``: 保留方括号空正文行的 opt-out 行为."""
+
+    def test_preserves_empty_lines_without_mutating_previous_end(self) -> None:
+        from lemony_lrc_parser import parse_with_report
+
+        lrc = "[00:01.000]first\n[00:02.000]\n[00:03.000]second\n"
+        lyrics, report = parse_with_report(
+            lrc, options=ParseOptions(keep_empty_lines=True)
+        )
+        assert [(line.start, line.end, line.text) for line in lyrics] == [
+            (1000, None, "first"),
+            (2000, None, ""),
+            (3000, None, "second"),
+        ]
+        assert not report
+        assert report.end_markers_applied == 0
+
+    def test_fill_implicit_line_end_uses_empty_line_start(self) -> None:
+        lrc = "[00:01.000]first\n[00:02.000]\n[00:03.000]second\n"
+        lyrics = parse_lrc(
+            lrc,
+            options=ParseOptions(keep_empty_lines=True, fill_implicit_line_end=True),
+        )
+        assert [(line.start, line.end, line.text) for line in lyrics] == [
+            (1000, 2000, "first"),
+            (2000, 3000, ""),
+            (3000, None, "second"),
+        ]
+
+    def test_empty_line_never_hosts_same_timestamp_lyric_or_anchors_translation(
+        self,
+    ) -> None:
+        """即使保留空行, 同时间戳真实歌词仍取代空行, 无标签翻译也挂到上一句真实歌词."""
+        lrc = (
+            "[00:01.000]first\n"
+            "[00:02.000]\n"
+            "translation of first\n"
+            "[00:05.000]\n"
+            "[00:05.000]real lyric\n"
+            "[00:05.000]\n"
+            "[00:05.000]translation of real\n"
+        )
+        lyrics = parse_lrc(lrc, options=ParseOptions(keep_empty_lines=True))
+        assert [
+            (line.start, line.text, [ref.text for ref in line.reference_lines])
+            for line in lyrics
+        ] == [
+            (1000, "first", ["translation of first"]),
+            (2000, "", []),
+            (5000, "real lyric", ["translation of real"]),
+        ]
+
+    def test_consecutive_and_duplicate_empty_lines(self) -> None:
+        from lemony_lrc_parser import parse_with_report
+
+        lrc = "[00:00.000]\n[00:01.000]a\n[00:02.000]\n[00:02.000]\n[00:04.000]\n"
+        lyrics, report = parse_with_report(
+            lrc, options=ParseOptions(keep_empty_lines=True)
+        )
+        assert [(line.start, line.text) for line in lyrics] == [
+            (0, ""),
+            (1000, "a"),
+            (2000, ""),
+            (4000, ""),
+        ]
+        assert not report
+
+    def test_roundtrips_losslessly_with_standard_bracket_dumps(self) -> None:
+        lrc = "[00:01.000]first\n\n[00:02.000]\n\n[00:03.000]second\n"
+        lyrics = parse_lrc(lrc, options=ParseOptions(keep_empty_lines=True))
+        dumped = lyrics.dumps()
+        assert dumped == lrc
+        reparsed = parse_lrc(dumped, options=ParseOptions(keep_empty_lines=True))
+        assert reparsed == lyrics
+
+    def test_multi_tag_empty_line_and_line_filter(self) -> None:
+        lrc = "[00:01.000]drop me\n[00:02.000][00:04.000]\n[00:05.000]keep\n"
+        lyrics = parse_lrc(
+            lrc,
+            options=ParseOptions(keep_empty_lines=True, line_filter="drop"),
+        )
+        assert [(line.start, line.text) for line in lyrics] == [
+            (2000, ""),
+            (4000, ""),
+            (5000, "keep"),
+        ]

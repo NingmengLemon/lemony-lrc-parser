@@ -160,10 +160,11 @@ class ParseReport:
 #: * ``byword-out-of-range-omitted``: 逐字标记落在行的 ``[start, end]`` 之外, 解析端
 #:   按 SPL 会忽略它, 所以不写出.
 #: * ``textless-reference-skipped``: 没有正文的参考行 LRC 表达不了, 不写出.
-#: * ``empty-line-references``: 空正文行带着参考行. 空行写成空 cue, 参考行写成同
-#:   时间戳的歌词行, 重新解析时第一条参考行变成这一行的正文 (空 cue 不当宿主).
-#:   0.4.x 的解析器会把"空行 + 同时间戳的歌词"读成这种形状, 用旧版本解析出的
-#:   对象再写出时会遇到.
+#: * ``empty-line-as-end-marker``: 空正文行按标准方括号 ``[start]`` 写出 (不自造
+#:   尖括号方言), 并省略该行自身的 ``end`` 或逐字时间. 默认解析模式下它会被折叠为
+#:   上一行的结束标记 (需要读回为空行请用 ``ParseOptions(keep_empty_lines=True)``).
+#: * ``empty-line-references``: 空正文行带着参考行. 空行写成 ``[start]``, 参考行
+#:   写成同时间戳的歌词行, 重新解析时第一条参考行会取代空行成为该时间点的正文.
 #: * ``metadata-key-unparsable``: metadata key 不符合解析规则, 重新解析时丢失.
 #: * ``metadata-value-unbalanced``: value 里方括号不配对, 重新解析时整行变成正文.
 #: * ``metadata-value-newline``: value 含换行, 会破坏 metadata 行结构.
@@ -172,6 +173,7 @@ DumpEventCode = Literal[
     "bracket-first-tag-adds-token",
     "byword-out-of-range-omitted",
     "textless-reference-skipped",
+    "empty-line-as-end-marker",
     "empty-line-references",
     "metadata-key-unparsable",
     "metadata-value-unbalanced",
@@ -185,6 +187,7 @@ LOSSY_DUMP_CODES: frozenset[str] = frozenset(
         "bracket-first-tag-splits-line",
         "byword-out-of-range-omitted",
         "textless-reference-skipped",
+        "empty-line-as-end-marker",
         "empty-line-references",
         "metadata-key-unparsable",
         "metadata-value-unbalanced",

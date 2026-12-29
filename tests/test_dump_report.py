@@ -131,11 +131,62 @@ class TestReferenceLines:
         assert event.code == "textless-reference-skipped"
         assert (event.line_index, event.reference_index) == (0, 1)
 
-    def test_empty_text_line_with_references_is_reported(self) -> None:
-        """空正文行带参考行: 空 cue 不当宿主, 读回时参考行升为正文, 记有损事件.
+    def test_empty_text_line_is_written_as_standard_bracket_and_reported(self) -> None:
+        """空正文行按标准方括号 [start] 写出, 省略 end/逐字时间并记有损事件."""
+        lyrics = Lyrics(
+            [
+                _line(1000, None, [_tok("prev")]),
+                _line(2000, 2500, [_tok("")]),
+                _line(3000, None, [_tok("next")]),
+            ]
+        )
+        text, report = dump_with_report(lyrics)
+        assert text == "[00:01.000]prev\n\n[00:02.000]\n\n[00:03.000]next\n"
+        assert _codes(report) == ["empty-line-as-end-marker"]
+        assert report.events[0].line_index == 1
+        assert "end/byword timing is omitted" in report.events[0].message
+        assert report.lossy == list(report)
 
-        这正是 0.4.x 把"空行 + 同时间戳的歌词"读出来的形状.
-        """
+        # keep_empty_lines=True 读回时保留空行, 标准方括号无方言闭环
+        from lemony_lrc_parser import ParseOptions
+
+        kept = Lyrics.loads(text, options=ParseOptions(keep_empty_lines=True))
+        assert [(line.start, line.end, line.text) for line in kept] == [
+            (1000, None, "prev"),
+            (2000, None, ""),
+            (3000, None, "next"),
+        ]
+
+    def test_empty_text_line_without_extra_timing_and_with_byword_timing(self) -> None:
+        """无额外时间的空行消息不含 omission 提示; 含逐字时间的空行则提示省略."""
+        plain_empty = Lyrics([_line(2000, None, [_tok("")])])
+        text1, report1 = dump_with_report(plain_empty)
+        assert text1 == "[00:02.000]\n"
+        assert _codes(report1) == ["empty-line-as-end-marker"]
+        assert "end/byword timing is omitted" not in report1.events[0].message
+
+        byword_empty = Lyrics([_line(2000, None, [_tok("", 2100, 2300)])])
+        text2, report2 = dump_with_report(byword_empty)
+        assert text2 == "[00:02.000]\n"
+        assert _codes(report2) == ["empty-line-as-end-marker"]
+        assert "end/byword timing is omitted" in report2.events[0].message
+
+    def test_empty_text_line_with_only_textless_references_omits_ref_warning(
+        self,
+    ) -> None:
+        """参考行全为空正文时会被跳过, 不应误报 empty-line-references."""
+        lyrics = Lyrics(
+            [_line(1000, None, [_tok("")], refs=[BasicLyricLine([_tok("", 1200)])])]
+        )
+        text, report = dump_with_report(lyrics)
+        assert text == "[00:01.000]\n"
+        assert _codes(report) == [
+            "empty-line-as-end-marker",
+            "textless-reference-skipped",
+        ]
+
+    def test_empty_text_line_with_references_is_reported(self) -> None:
+        """空正文行带参考行: 写出 [start] 与参考行, 读回时参考行取代空行成为正文."""
         lyrics = Lyrics(
             [
                 _line(1000, 1800, [_tok("")], refs=[BasicLyricLine([_tok("tr")])]),
@@ -143,8 +194,9 @@ class TestReferenceLines:
             ]
         )
         text, report = dump_with_report(lyrics)
-        assert _codes(report) == ["empty-line-references"]
-        assert report.events[0].line_index == 0
+        assert text == "[00:01.000]\n[00:01.000]tr\n\n[00:02.000]x\n"
+        assert _codes(report) == ["empty-line-as-end-marker", "empty-line-references"]
+        assert all(ev.line_index == 0 for ev in report.events)
         assert report.lossy == list(report)
         reparsed = Lyrics.loads(text)
         assert [(line.start, line.text) for line in reparsed] == [
@@ -184,6 +236,7 @@ class TestMetadata:
         ("key", "value", "code"),
         [
             ("#c", "v", "metadata-key-unparsable"),
+            ("##", "v", "metadata-key-unparsable"),
             ("ti", "50% ]off", "metadata-value-unbalanced"),
             ("ar", "a\nb", "metadata-value-newline"),
         ],
@@ -202,6 +255,12 @@ class TestMetadata:
             lyrics, options=SerializationOptions(with_metadata=False)
         )
         assert not report
+
+    def test_comment_key_has_no_event(self) -> None:
+        lyrics = Lyrics([_line(1000, None, [_tok("x")])], metadata={"#": "comment"})
+        text, report = dump_with_report(lyrics)
+        assert not report
+        assert text.startswith("[#: comment]\n")
 
 
 class TestReportApi:

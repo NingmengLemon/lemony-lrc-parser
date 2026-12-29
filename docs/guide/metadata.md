@@ -22,8 +22,15 @@ llp.loads("[al: Album [Deluxe]]\n[00:01.000]x\n").metadata
 常见的 key 类型提示定义在 `MetadataKey`、`MetadataDict` 和
 `COMMON_METADATA_KEYS` 中。它们只作类型提示，库不把 key 限制在这几个标准名字里
 （真实文件里常见 `ly`、`mu`、`total`、`tool` 等）；解析器和 `validate()`
-共同按 `[A-Za-z][A-Za-z0-9]{0,15}` 检查 key 格式，不合法的 key 在解析时不会被
-识别为 metadata，手工写入后会在 `validate()` 中报 `invalid-metadata-key`。
+共同按 `(?:#|[A-Za-z][A-Za-z0-9]{0,15})` 检查 key 格式，不合法的 key 在解析时
+不会被识别为 metadata，手工写入后会在 `validate()` 中报 `invalid-metadata-key`
+（value 含换行或不平衡方括号也会分别报 `metadata-value-newline` 和
+`metadata-value-unbalanced`）。
+
+注释标签 `[#: ...]` 会以 `"#"` 为 key 存入 `metadata`（多条注释用
+`metadata.getlist("#")` 读取，无冒号的 `[# ...]` 与裸 `#` 不视为注释）。
+已知限制：穿插在歌词正文之间的 `[#: ...]` 在 `dumps()` 写出时会统一归拢到文件
+顶部，不保留它在歌词正文中的相对位置。
 
 ### 同名 key 的读取与写入
 

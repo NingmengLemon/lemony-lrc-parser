@@ -1,7 +1,9 @@
 # Python 版本支持策略
 
-`requires-python` 只设下界（当前 `>=3.9`），不设上界。已实测过的版本由 Trove
-classifier 表达（`3.9` 到 `3.16`），新解释器一发布就往 CI 矩阵里加一档。
+`requires-python` 只设下界（当前 `>=3.9`），不设上界。已实测过的版本与实现由
+Trove classifier 和 CI 矩阵表达（CPython `3.9` 到 `3.16`、free-threaded
+`3.14t` / `3.15t` 以及 PyPy `3.11` / `3.12`），新解释器一发布就往 CI 矩阵里加
+一档。
 
 ## 为什么不设上界
 

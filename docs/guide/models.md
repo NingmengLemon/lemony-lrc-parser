@@ -2,12 +2,12 @@
 
 库的核心数据结构分为四层，由外到内依次是：
 
-- `Lyrics`：整份歌词，继承 `UserList[LyricLine]`，附带 `metadata`
+- `Lyrics`：整份歌词，实现 `Sequence[LyricLine]`，附带 `metadata`
   属性（`Metadata` 容器）。
 - `LyricLine`：单行歌词，包含 `start`（毫秒）、`end`（毫秒或 `None`）、
   `duration`（`end - start` 或 `None`）、主行内容 `content`，以及存放翻译或音译的
   `reference_lines`。
-- `BasicLyricLine`：一行内的词元序列（`UserList[LyricToken]`），`.text`
+- `BasicLyricLine`：一行内的词元序列（实现 `Sequence[LyricToken]`），`.text`
   属性返回拼接后的纯文本。
 - `LyricToken`：最小词元，包含 `content` 文本与可选的 `start` / `end`
   逐字时间戳。
@@ -139,9 +139,8 @@ print(lyrics.metadata.get("ti"))  # None
 
 ## 安全变更
 
-因为 `Lyrics` 继承自 `UserList`，直接 `append`、`insert` 或下标赋值不会自动排序，
-也不会做校验；而 `LyricLine` 未定义大小比较，所以 `lyrics.sort()` 会报错。
-需要按时间顺序维护行时，用下面这组方法：
+直接调用 `append`、`extend`、`insert` 或下标赋值会校验元素类型，但不会自动
+按时间排序，也不会校验时间戳一致性。需要按时间顺序维护行时，用下面这组方法：
 
 ```python
 from lemony_lrc_parser import Lyrics

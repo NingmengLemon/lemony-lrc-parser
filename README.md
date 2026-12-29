@@ -17,7 +17,8 @@ Enhanced LRC 歌词（语义参照 SPL 规范）。
 - 整体时间偏移，与 SRT / WebVTT 字幕互转
 - 字典序列化、深拷贝、数据校验、解析与序列化报告
 - 简易 CLI 与完整类型注解
-- 支持 Python 3.9+（已在 3.9 到 3.16 上测试）
+- 支持 Python 3.9+（已在 CPython 3.9-3.16、free-threaded 3.14t/3.15t 与
+  PyPy 3.11/3.12 上测试）
 
 ## 安装
 

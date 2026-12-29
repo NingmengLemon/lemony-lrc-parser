@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from ._utils import DC_SLOTS
+from ._utils import DC_SLOTS, is_bracket_balanced, parse_signed_int
 from .models import BasicLyricLine, Lyrics
 from .regex import METATAG_KEY_REGEX, compile_regex
 
@@ -29,9 +29,9 @@ ValidationSeverity = Literal["warning", "error"]
 def _valid_metadata_key(key: str) -> bool:
     """检查一个 metadata key 是否符合当前 parser 支持的格式.
 
-    直接复用 :data:`.regex.METATAG_KEY_REGEX` (以字母开头, 字母/数字组成,
-    总长 1-16), 与解析端保持同一规则来源——此前此处手工实现时缺少长度
-    上限, 超长 key 能通过校验却会在重新解析时丢失.
+    直接复用 :data:`.regex.METATAG_KEY_REGEX` (单个 ``#`` 注释标签, 或以字母开头、
+    字母/数字组成、总长 1-16), 与解析端保持同一规则来源——此前此处手工实现时缺少
+    长度上限, 超长 key 能通过校验却会在重新解析时丢失.
     """
     return compile_regex(rf"^{METATAG_KEY_REGEX}$").match(key) is not None
 
@@ -83,6 +83,7 @@ def validate_lyrics(lyrics: Lyrics) -> list[ValidationIssue]:
     * 逐字 token 是否落在所属行的 ``[line.start, line.end]`` 范围内.
     * reference line 内部 token 的时间是否合理 (复用主行校验逻辑).
     * metadata key 是否符合当前 parser 支持的格式.
+    * metadata value 的方括号是否配对平衡、且不含换行 (与序列化检查对齐).
     * ``metadata.offset`` 是否可解析为整数.
 
     Args:
@@ -276,27 +277,44 @@ def _check_line_tokens(
 
 
 def _check_metadata(lyrics: Lyrics, issues: list[ValidationIssue]) -> None:
-    """检查 metadata key 合法性与 offset 可解析性."""
-    for key in lyrics.metadata:
+    """检查 metadata key / value 合法性与 offset 可解析性.
+
+    按 :meth:`Metadata.to_pairs` 遍历全部条目 (含同名重复项), 使校验口径与
+    :mod:`.serializer` 的写出检查对齐.
+    """
+    for key, value in lyrics.metadata.to_pairs():
         if not _valid_metadata_key(key):
             issues.append(
                 ValidationIssue(
                     code="invalid-metadata-key",
                     message=f"Metadata key {key!r} does not match expected pattern "
-                    "(alpha-numeric, starting with letter, max 16 chars)",
+                    "('#' or alpha-numeric, starting with letter, max 16 chars)",
                     severity="warning",
                 )
             )
-
-    offset_raw = lyrics.metadata.get("offset")
-    if offset_raw is not None:
-        try:
-            int(offset_raw)
-        except ValueError:
+        if not is_bracket_balanced(value):
+            issues.append(
+                ValidationIssue(
+                    code="metadata-value-unbalanced",
+                    message=f"Metadata value of {key!r} has unbalanced brackets "
+                    f"(value={value!r}); it will not round-trip as metadata",
+                    severity="warning",
+                )
+            )
+        if "\n" in value or "\r" in value:
+            issues.append(
+                ValidationIssue(
+                    code="metadata-value-newline",
+                    message=f"Metadata value of {key!r} contains a newline "
+                    f"(value={value!r}); it will break the metadata line structure",
+                    severity="warning",
+                )
+            )
+        if key == "offset" and parse_signed_int(value) is None:
             issues.append(
                 ValidationIssue(
                     code="offset-not-int",
-                    message=f"metadata.offset value {offset_raw!r} is not a valid integer",
+                    message=f"metadata.offset value {value!r} is not a valid integer",
                     severity="warning",
                 )
             )

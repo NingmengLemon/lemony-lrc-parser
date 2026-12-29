@@ -240,6 +240,19 @@ class TestCLIOffset:
         finally:
             Path(path).unlink(missing_ok=True)
 
+    def test_offset_underflow_clamp(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """--on-underflow clamp 将下溢时间戳截断到 00:00.000."""
+        path = tmp_path / "credits.lrc"
+        path.write_text("[00:00.000]作词 : A\n[00:05.000]第一句\n", encoding="utf-8")
+
+        rc = main(["offset", "--delta", "-500", "--on-underflow", "clamp", str(path)])
+        captured = capsys.readouterr()
+        assert rc == 0
+        assert "[00:00.000]作词 : A" in captured.out
+        assert "[00:04.500]第一句" in captured.out
+
 
 class TestCLIToSrt:
     """测试 to-srt 命令."""

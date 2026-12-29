@@ -11,6 +11,8 @@ lyrics = Lyrics.loads("[00:01.000]Hello\n[00:02.000]World\n")
 output = lyrics.dumps(
     options=SerializationOptions(
         with_metadata=True,  # 是否输出 metadata 段
+        with_byword_tags=True,  # 是否输出逐字时间标签 (False 时剥掉主行与参考行逐字标签)
+        with_line_end_tags=True,  # 是否在行末输出 [end] 结束标签
         use_bracket_for_byword_tag=False,  # 逐字标签使用 [...] 还是 <...> (默认; True 不保证往返, 见下)
         line_tag_decimal_length=3,  # 行标签毫秒位数 (默认 3)
         word_tag_decimal_length=3,  # 逐字标签毫秒位数 (默认 3)
@@ -22,6 +24,21 @@ output = lyrics.dumps(
 
 默认的 `line_separator="\n"` 会在相邻两句歌词之间插入一个空行；想要紧凑输出，设成
 `""` 即可。
+
+要给不支持 Enhanced LRC / SPL 的老式播放器导出最基础的纯行级 LRC，把
+`with_byword_tags=False` 与 `with_line_end_tags=False` 一起关掉即可（属于调用方
+主动降级，不产生逐字相关的告警事件）：
+
+```python
+plain = lyrics.dumps(
+    options=SerializationOptions(
+        with_byword_tags=False,
+        with_line_end_tags=False,
+        line_tag_decimal_length=2,
+        line_separator="",
+    )
+)
+```
 
 ## 行尾
 
@@ -74,7 +91,8 @@ with path.open("w", encoding="utf-8", newline="") as fp:
 | 同上，但后面还有逐字标签或行尾标签 | `[00:01.000][00:01.500]hello[00:03.000]` | 仍是一行，行首多一个空文本词元 `''@1000..1500`（debug） | `bracket-first-tag-adds-token` |
 | 逐字标记落在行时间范围之外 | 省略该标记（warning） | 该时间点消失 | `byword-out-of-range-omitted` |
 | 无正文的参考行 | 跳过不写（debug） | 该参考行消失 | `textless-reference-skipped` |
-| 空正文行带参考行 | 空 cue 加同时间戳歌词行（warning） | 第一条参考行升为正文 | `empty-line-references` |
+| 空正文行 | 标准方括号 `[start]`（省略 `end`/逐字时间，warning） | 默认模式折叠为上一行结束标记；`keep_empty_lines=True` 读回为空行 | `empty-line-as-end-marker` |
+| 空正文行带参考行 | `[start]` 加同时间戳歌词行（warning） | 第一条参考行取代空行成为正文 | `empty-line-references` |
 | metadata 的 key 或 value 无法往返 | 照常写出（warning） | 见 [元数据语法](metadata.md#元数据语法) | `metadata-*` |
 
 在方括号模式下，`[行首][首字]正文` 与重复行简写长得一模一样。解析器靠“正文里还有
@@ -111,7 +129,8 @@ report.lossy  # 重新解析读不回原数据的那些, 这里只有 lyrics[1]
 ```
 
 全部事件代码包括：`bracket-first-tag-splits-line`、`bracket-first-tag-adds-token`、
-`byword-out-of-range-omitted`、`textless-reference-skipped`、`empty-line-references`、
+`byword-out-of-range-omitted`、`textless-reference-skipped`、
+`empty-line-as-end-marker`、`empty-line-references`、
 `metadata-key-unparsable`、`metadata-value-unbalanced`、`metadata-value-newline`。
 能无损写出的歌词报告为空；`report.lossy` 包含除 `bracket-first-tag-adds-token`
 以外的全部事件。

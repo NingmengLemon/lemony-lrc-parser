@@ -32,6 +32,8 @@ issues = lyrics.validate(options=ValidationOptions(strict=True))
 | 逐字词元不早于行首 | `token-before-line-start` | warning | `line_index` / `token_index` |
 | 逐字词元不晚于行尾 | `token-after-line-end` | warning | `line_index` / `token_index` |
 | metadata key 格式合法 | `invalid-metadata-key` | warning | 无行号，仅见 `message` |
+| metadata value 方括号平衡 | `metadata-value-unbalanced` | warning | 无行号，仅见 `message` |
+| metadata value 不含换行 | `metadata-value-newline` | warning | 无行号，仅见 `message` |
 | `offset` 可解析为整数 | `offset-not-int` | warning | 无行号，仅见 `message` |
 
 `ValidationIssue` 中的 `line_index` 是解析后的行下标，`token_index` 是词元在该行

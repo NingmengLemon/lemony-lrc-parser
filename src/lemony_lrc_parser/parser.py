@@ -434,15 +434,19 @@ class LrcParser:
         # 标记的上界: 晚于它的逐字标记一律忽略, 而不是反过来把行尾丢掉.
         line_end = _trailing_line_end_tag(line_str)
 
-        # 2a. 行首有方括号标签、但正文里没有任何文字 (只有时间标签或空白) →
-        #     SPL 的"纯结束标记": "时间戳后不接任何文本内容的行是纯粹的结束标记:
-        #     它不会产生一句新歌词, 也不参与翻译识别". 于是把时间写到上一行歌词
-        #     的 end 上, 而不是造一条空歌词行 —— 造空行会让紧随其后、时间戳相同
-        #     的真实歌词行被挂成它的参考行 (真实语料里 138 个文件、420 行踩坑).
-        #     Note: 整行不含方括号标签 (即用尖括号写出的空行) 不走这里, 见 2b.
+        # 2a. 行首有方括号标签、但正文里没有任何文字 (只有时间标签或空白):
+        #     * 默认 (keep_empty_lines=False): 按 SPL 读作"纯结束标记", 给最近一行
+        #       有正文的歌词补 end, 不产生空歌词行.
+        #     * keep_empty_lines=True: 保留为空正文行 (不写上一行的 end, 也不更新
+        #       last_tag / last_text_tags; 若同时间戳已有或随后出现真实歌词, 仍以
+        #       真实歌词为准, 避免把翻译或真实歌词误挂到空行上).
         if time_tags and not _body_has_text(line_str):
-            for tag in time_tags:
-                self._apply_line_end_marker(tag, line_no=line_no, raw_line=raw_line)
+            if self.options.keep_empty_lines:
+                empty_line = BasicLyricLine([LyricToken(content="")])
+                self._register_line_at_tags(empty_line, time_tags)
+            else:
+                for tag in time_tags:
+                    self._apply_line_end_marker(tag, line_no=line_no, raw_line=raw_line)
             return
 
         # 2b. 若行首存在多个连续方括号时间标签, 且剩余正文还含有时间标签,
@@ -513,10 +517,9 @@ class LrcParser:
             if line[0].start is not None:
                 self._register_line_at_tags(line, [line[0].start])
                 self._apply_explicit_line_end([line[0].start], line_end)
-                # 没有正文的尖括号行 (如 "<00:01.000>") 是 LRC 家族里唯一能
-                # 无歧义表达"空 cue"的写法, 保留为一条空正文行. 但它不是一句
-                # 歌词: 不当结束标记的收尾目标, 也不当参考行的锚点 (锚点仍指向
-                # 上一句歌词), 否则紧随其后的翻译会挂到空行上.
+                # 宽松兼容历史上仅有尖括号标签的空行 (如 "<00:01.000>"): 保留为空
+                # 正文行, 但它不当结束标记的收尾目标, 也不当参考行的锚点 (锚点仍
+                # 指向上一句歌词), 否则紧随其后的翻译会挂到空行上.
                 if line.text:
                     self.last_tag = line[0].start
                     self.last_text_tags = [line[0].start]
@@ -702,8 +705,8 @@ def parse_lrc(lrc: str, *, options: ParseOptions | None = None) -> Lyrics:
         组装完毕的 :class:`Lyrics` 对象.
 
     Note:
-        offset 需通过 :meth:`Lyrics.apply_delta` 单独应用,
-        解析时不会自动偏移时间戳.
+        ``[offset:]`` 解析时不会自动偏移时间戳, 需通过
+        :meth:`Lyrics.apply_metadata_offset` 或 :meth:`Lyrics.apply_delta` 显式应用.
 
     Note:
         只关心结果时用它; 还要知道"丢了哪些行 / 忽略了哪些标记"就用

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import warnings
 from collections import UserList
+from collections.abc import MutableSequence, Sequence
 
 import pytest
 
@@ -25,7 +26,7 @@ def _line(start: int, text: str) -> LyricLine:
 
 
 class TestLyricsContainer:
-    """测试 Lyrics 类的容器协议实现 (直接继承 UserList)."""
+    """测试 Lyrics 类的 Sequence 容器协议与显式变更方法."""
 
     def test_iteration(self) -> None:
         """测试迭代功能."""
@@ -79,6 +80,149 @@ class TestLyricsContainer:
         lyrics.extend([_line(1000, "a"), _line(2000, "b")])
         lyrics.append(_line(3000, "c"))
         assert [line.text for line in lyrics] == ["a", "b", "c"]
+
+    def test_sequence_protocol_without_userlist(self) -> None:
+        """Lyrics 与 BasicLyricLine 基于 Sequence, 不再继承 UserList 或暴露 .data."""
+        lyrics = Lyrics([_line(1000, "a"), _line(2000, "b")])
+        content = lyrics[0].content
+
+        assert isinstance(lyrics, Sequence)
+        assert not isinstance(lyrics, UserList)
+        assert not isinstance(lyrics, MutableSequence)
+        assert not hasattr(lyrics, "data")
+        assert not hasattr(lyrics, "sort")
+
+        assert isinstance(content, Sequence)
+        assert not isinstance(content, UserList)
+        assert not isinstance(content, MutableSequence)
+        assert not hasattr(content, "data")
+        assert not hasattr(content, "sort")
+
+    def test_lyrics_mutators_and_sequence_helpers(self) -> None:
+        """显式变更方法与 Sequence 辅助方法均正常工作."""
+        a, b, c = _line(1000, "a"), _line(2000, "b"), _line(3000, "c")
+        lyrics = Lyrics([a, c], metadata={"ti": "T"})
+
+        lyrics.insert(1, b)
+        assert [line.text for line in lyrics] == ["a", "b", "c"]
+        assert [line.text for line in reversed(lyrics)] == ["c", "b", "a"]
+        assert lyrics.index(b) == 1
+        assert lyrics.count(b) == 1
+
+        d = _line(2500, "d")
+        lyrics[1] = d
+        assert lyrics[1] is d
+
+        e = _line(3500, "e")
+        lyrics[1:3] = [b, e]
+        assert [line.text for line in lyrics] == ["a", "b", "e"]
+
+        assert lyrics.pop() is e
+        lyrics.remove(b)
+        del lyrics[0]
+        assert len(lyrics) == 0
+
+        lyrics.append(a)
+        lyrics.clear()
+        assert len(lyrics) == 0
+        assert lyrics.metadata["ti"] == "T"
+
+    def test_lyrics_mutators_reject_non_lines_without_partial_mutation(self) -> None:
+        """Lyrics 的构造与变更方法拒绝非 LyricLine 元素, 且不留半改状态."""
+        a = _line(1000, "a")
+        lyrics = Lyrics([a])
+
+        with pytest.raises(TypeError, match="LyricLine"):
+            Lyrics([a, "bad"])  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="LyricLine"):
+            lyrics.append("bad")  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="LyricLine"):
+            lyrics.insert(0, "bad")  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="LyricLine"):
+            lyrics.extend([_line(2000, "b"), "bad"])  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="LyricLine"):
+            lyrics[0] = "bad"  # ty: ignore[invalid-assignment]
+        with pytest.raises(TypeError, match="iterable of LyricLine"):
+            lyrics[0:1] = _line(2000, "b")  # ty: ignore[invalid-assignment]
+        with pytest.raises(TypeError, match="LyricLine"):
+            lyrics[0:1] = [_line(2000, "b"), "bad"]  # ty: ignore[invalid-assignment]
+        for empty_bad in ("", b"", LyricLine(start=2000)):
+            with pytest.raises(TypeError, match="iterable of LyricLine"):
+                Lyrics(empty_bad)  # ty: ignore[invalid-argument-type]
+            with pytest.raises(TypeError, match="iterable of LyricLine"):
+                lyrics.extend(empty_bad)  # ty: ignore[invalid-argument-type]
+            with pytest.raises(TypeError, match="iterable of LyricLine"):
+                lyrics[0:1] = empty_bad  # ty: ignore[invalid-assignment]
+
+        assert [line.text for line in lyrics] == ["a"]
+
+    def test_shallow_copy_isolates_backing_containers(self) -> None:
+        """``copy.copy`` 浅拷贝必须隔离底层列表与 metadata, 清空副本不影响原对象."""
+        import copy
+
+        lyrics = Lyrics([_line(1000, "a")], metadata={"ti": "T"})
+        shallow_lyrics = copy.copy(lyrics)
+        shallow_lyrics.clear()
+        shallow_lyrics.metadata["ti"] = "Changed"
+        assert [line.text for line in lyrics] == ["a"]
+        assert lyrics.metadata["ti"] == "T"
+
+        content = BasicLyricLine([LyricToken("a")])
+        shallow_content = copy.copy(content)
+        shallow_content.clear()
+        assert [t.content for t in content] == ["a"]
+
+    def test_basic_lyric_line_mutators_and_validation(self) -> None:
+        """BasicLyricLine 具备完整 Sequence 与显式变更能力并校验 LyricToken."""
+        t1, t2, t3 = LyricToken("a"), LyricToken("b"), LyricToken("c")
+        content = BasicLyricLine([t1, t3])
+
+        content.insert(1, t2)
+        assert [t.content for t in content] == ["a", "b", "c"]
+        assert [t.content for t in reversed(content)] == ["c", "b", "a"]
+        assert content.index(t2) == 1
+        assert content.count(t2) == 1
+        assert content == [t1, t2, t3]
+        assert content != 42
+        assert repr(content).startswith("BasicLyricLine([")
+
+        t4 = LyricToken("d")
+        content[1] = t4
+        assert content[1] is t4
+        content[1:3] = [t2]
+        assert [t.content for t in content] == ["a", "b"]
+        assert content.pop() is t2
+        content.append(t3)
+        content.extend([t4])
+        content.remove(t3)
+        del content[0]
+        assert [t.content for t in content] == ["d"]
+        content.clear()
+        assert len(content) == 0
+
+        content.append(t1)
+        with pytest.raises(TypeError, match="LyricToken"):
+            BasicLyricLine([t1, "bad"])  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="LyricToken"):
+            content.append("bad")  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="LyricToken"):
+            content.extend([t2, "bad"])  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="LyricToken"):
+            content.insert(0, "bad")  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="LyricToken"):
+            content[0] = "bad"  # ty: ignore[invalid-assignment]
+        with pytest.raises(TypeError, match="iterable of LyricToken"):
+            content[0:1] = t2  # ty: ignore[invalid-assignment]
+        with pytest.raises(TypeError, match="LyricToken"):
+            content[0:1] = [t2, "bad"]  # ty: ignore[invalid-assignment]
+        for empty_bad in ("", b"", LyricToken("x")):
+            with pytest.raises(TypeError, match="iterable of LyricToken"):
+                BasicLyricLine(empty_bad)  # ty: ignore[invalid-argument-type]
+            with pytest.raises(TypeError, match="iterable of LyricToken"):
+                content.extend(empty_bad)  # ty: ignore[invalid-argument-type]
+            with pytest.raises(TypeError, match="iterable of LyricToken"):
+                content[0:1] = empty_bad  # ty: ignore[invalid-assignment]
+        assert [t.content for t in content] == ["a"]
 
 
 class TestLyricLineText:
@@ -267,11 +411,7 @@ class TestRemovedMergeOperators:
 
 
 class TestSafeMutation:
-    """``add_line`` / ``sort_inplace`` / ``sorted``: 保持时间顺序的安全路径.
-
-    ``Lyrics`` 是 ``UserList``, 直接 ``append`` 不会排序; 而 ``lyrics.sort()`` 又因为
-    ``LyricLine`` 不可比较而抛 TypeError —— 这组方法填的就是这个空.
-    """
+    """``add_line`` / ``sort_inplace`` / ``sorted``: 保持时间顺序的安全路径."""
 
     def test_add_line_keeps_order(self) -> None:
         lyrics = Lyrics(metadata={"ti": "T"})
@@ -303,14 +443,10 @@ class TestSafeMutation:
         with pytest.raises(TypeError, match="expects a LyricLine"):
             Lyrics().add_line(bad)  # ty: ignore[invalid-argument-type]
 
-    def test_plain_list_sort_raises(self) -> None:
-        """文档里承诺的那个坑: ``UserList.sort`` 对 LyricLine 不可用."""
+    def test_no_broken_list_sort_method(self) -> None:
+        """脱离 UserList 后不再暴露不可用的 ``sort()``, 排序统一走 ``sort_inplace()``."""
         lyrics = Lyrics()
-        lyrics.add_line(_line(2000, "b"), sort=False)
-        lyrics.add_line(_line(1000, "a"), sort=False)
-
-        with pytest.raises(TypeError):
-            lyrics.sort()  # ty: ignore[invalid-argument-type]
+        assert not hasattr(lyrics, "sort")
 
     def test_sort_inplace_is_stable(self) -> None:
         """同一时间戳的多行保持原有相对顺序 (对唱 / 重复副歌)."""
@@ -661,6 +797,7 @@ class TestMetadataTypingHints:
     """常见 metadata key 的类型提示 (仅提示, 不强制)."""
 
     def test_common_keys_and_typed_dict_agree(self) -> None:
+        assert "#" not in COMMON_METADATA_KEYS
         assert set(MetadataDict.__annotations__) == set(COMMON_METADATA_KEYS)
 
     def test_common_keys_are_accepted_by_the_parser_rule(self) -> None:
@@ -720,7 +857,7 @@ class TestLyricsEquality:
         assert lyrics[:] == lyrics
 
     def test_plain_list_compares_lines_only(self) -> None:
-        """列表没有 metadata 可比, 所以这一支沿用 ``UserList`` 的语义.
+        """列表没有 metadata 可比, 与普通列表比较时只比行序列.
 
         于是会出现"两份 Lyrics 不相等, 但其中一份等于另一份的行列表"这种不对称,
         这是刻意的: 与列表比较时无从谈起 metadata.
@@ -768,7 +905,7 @@ class TestModelProtocols:
 
 
 class TestUnsupportedOperators:
-    """``+`` / ``+=`` 直接抛 TypeError; 乘法等返回 NotImplemented, 由 Python 抛 TypeError."""
+    """``+`` / ``+=`` 直接抛带引导提示的 TypeError; 乘法与大小比较在 Sequence 底座下自然抛 TypeError."""
 
     def test_add_non_lyrics(self) -> None:
         lyrics = Lyrics([_line(0, "x")])
@@ -777,7 +914,7 @@ class TestUnsupportedOperators:
             with pytest.raises(TypeError):
                 lyrics + [_line(1, "y")]  # noqa: RUF005
             with pytest.raises(TypeError):
-                [_line(1, "y")] + lyrics  # noqa: RUF005
+                [_line(1, "y")] + lyrics  # noqa: RUF005  # ty: ignore[unsupported-operator]
 
     def test_iadd_non_lyrics(self) -> None:
         lyrics = Lyrics([_line(0, "x")])
@@ -786,15 +923,22 @@ class TestUnsupportedOperators:
             with pytest.raises(TypeError):
                 lyrics += 1
 
-    def test_multiplication_is_not_supported(self) -> None:
-        """``UserList`` 的重复拼接对歌词没有意义 (会造出同时间戳的重复行)."""
+    def test_multiplication_and_ordering_are_not_supported(self) -> None:
+        """重复拼接与大小比较对歌词没有意义, 在 Sequence 底座下自然抛 TypeError."""
         lyrics = Lyrics([_line(0, "x")])
+        content = lyrics[0].content
         with pytest.raises(TypeError):
-            lyrics * 2
+            lyrics * 2  # ty: ignore[unsupported-operator]
         with pytest.raises(TypeError):
-            2 * lyrics
+            2 * lyrics  # ty: ignore[unsupported-operator]
         with pytest.raises(TypeError):
-            lyrics *= 2
+            lyrics *= 2  # ty: ignore[unsupported-operator]
+        with pytest.raises(TypeError):
+            _ = lyrics < Lyrics()  # ty: ignore[unsupported-operator]
+        with pytest.raises(TypeError):
+            content * 2  # ty: ignore[unsupported-operator]
+        with pytest.raises(TypeError):
+            _ = content < BasicLyricLine()  # ty: ignore[unsupported-operator]
 
     @pytest.mark.parametrize("ms", [1.5, "100", True, False])
     def test_shift_requires_int(self, ms: object) -> None:
